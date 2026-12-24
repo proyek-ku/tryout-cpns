@@ -26,7 +26,6 @@ function gambarContoh(pilih) {
 const rincian = p => `${p.jumlah_soal} soal, ${p.durasi_menit} menit`;
 // UJIAN_SIAP false menahan penjualan selama halaman ujian belum jadi.
 const siap = p => p.jumlah_soal > 0 && window.KONFIG.UJIAN_SIAP !== false;
-const ikhlas = p => p.harga === 0;
 
 function baris(judul, ket, harga, tombol) {
   return el('div', { class: 'baris' }, el('div', {}, el('h3', {}, judul), el('p', {}, ket)), el('span', { class: 'harga' }, harga), tombol);
@@ -35,12 +34,15 @@ function isi(id, daftar, kosong) {
   $(id).replaceChildren(...(daftar.length ? daftar : [el('p', { class: 'kosong' }, kosong)]));
 }
 function gambarPaket() {
-  const adaSoal = paket.some(siap);
-  isi('daftarKuis', paket.filter(p => p.tipe === 'guest').map(p => baris(p.nama_paket, siap(p) ? rincian(p) + (ikhlas(p) ? ', bayar seikhlasnya setelah selesai' : '') : 'Soal sedang disiapkan', ikhlas(p) ? 'Gratis' : rupiah(p.harga),
-    el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, !siap(p) ? 'Segera hadir' : ikhlas(p) ? 'Coba gratis' : 'Beli kuis'))), 'Belum ada kuis yang dibuka.');
-  isi('daftarPaket', paket.filter(p => p.tipe === 'member').map(p => baris(p.nama_paket, `${p.jumlah_kuota} kali tryout, ${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout`, rupiah(p.harga),
+  const ujian = paket.filter(p => p.tipe === 'ujian' && siap(p)), adaSoal = ujian.length > 0;
+  isi('daftarKuis', paket.filter(p => p.tipe === 'guest' && p.harga === 0).map(p => baris(p.nama_paket, siap(p) ? rincian(p) : 'Soal sedang disiapkan', 'Gratis',
+    el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Kerjakan' : 'Segera hadir'))), 'Belum ada kuis yang dibuka.');
+  $('isiMember').hidden = !adaSoal;
+  $('isiMember').textContent = 'Tryout yang bisa dikerjakan: ' + ujian.map(p => `${p.nama_paket} (${rincian(p)})`).join('; ') + '.';
+  isi('daftarPaket', paket.filter(p => p.tipe === 'member').map(p => baris(p.nama_paket, `${p.jumlah_kuota} kali tryout` + (p.jumlah_kuota > 1 ? `, ${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout` : ''), rupiah(p.harga),
     el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'))), 'Belum ada paket yang dibuka.');
-  if (profil) isi('daftarMulai', paket.filter(siap).map(p => baris(p.nama_paket, rincian(p), '',
+  // Kuis lama yang telanjur dimulai member tetap muncul sampai waktunya habis.
+  if (profil) isi('daftarMulai', paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p))).map(p => baris(p.nama_paket, rincian(p), '',
     el('button', { type: 'button', class: 'btn btn-utama', disabled: profil.kuota_tryout < 1 && !berjalan(p), onclick: () => bukaMulai(p) }, berjalan(p) ? 'Lanjutkan' : 'Mulai'))), 'Belum ada tryout yang dibuka.');
 }
 const berjalan = p => Simpan.baca('berjalan', {})[p.package_id] > Date.now();
@@ -218,22 +220,17 @@ $('btnMulai').onclick = e => jalankan($('modalMulai'), e.currentTarget, 'Menyiap
 function bukaTamu(p) {
   paketDipilih = p;
   $('judulTamu').textContent = p.nama_paket;
-  $('formTamu').querySelector('[type=submit]').textContent = ikhlas(p) ? 'Buka kuis gratis' : 'Bayar ' + rupiah(p.harga);
+  $('formTamu').querySelector('[type=submit]').textContent = 'Buka kuis';
   pesanSalah($('formTamu'), '');
   modal('modalTamu').show();
 }
 $('formTamu').onsubmit = e => {
   e.preventDefault();
   const f = e.currentTarget, p = paketDipilih;
-  jalankan(f, f.querySelector('[type=submit]'), 'Menyiapkan pembayaran...', async () => {
-    const trx = await API.panggil('checkoutGuest', { package_id: p.package_id, nama: $('tamuNama').value, no_wa: $('tamuWa').value, email: $('tamuEmail').value });
-    if (trx.access_token) {
-      Simpan.tulis('siap', { access_token: trx.access_token, nama_paket: p.nama_paket, ikhlas: true });
-      return bukaUjian(trx.access_token);
-    }
-    catatPesanan(trx, p);
-    modal('modalTamu').hide();
-    await bayar();
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyiapkan kuis...', async () => {
+    const { access_token } = await API.panggil('checkoutGuest', { package_id: p.package_id, nama: $('tamuNama').value, no_wa: $('tamuWa').value, email: $('tamuEmail').value });
+    Simpan.tulis('siap', { access_token, nama_paket: p.nama_paket, ikhlas: true });
+    bukaUjian(access_token);
   });
 };
 function beliMember(p, tombol) {
@@ -289,7 +286,7 @@ function batalkan() {
 }
 function tampilSiap() {
   const s = Simpan.baca('siap');
-  if (s) bilah(`${s.nama_paket} sudah dibayar dan siap dikerjakan.`, ['Buka ujian', () => bukaUjian(s.access_token)]);
+  if (s) bilah(`${s.nama_paket} ${s.ikhlas ? '' : 'sudah dibayar dan '}siap dikerjakan.`, ['Buka ujian', () => bukaUjian(s.access_token)]);
   else bilah('');
 }
 /** Menanyakan status ke server berkala, sampai ada kepastian atau 2 menit lewat. */
@@ -308,7 +305,7 @@ async function pantau(langsung) {
     if (nomor !== putaran) return;
     if (r && r.status === 'paid') {
       Simpan.hapus('pesanan');
-      if (r.tipe === 'guest') {
+      if (r.tipe === 'guest') { // pesanan kuis tamu berbayar dari versi lama
         Simpan.tulis('siap', { access_token: r.access_token, nama_paket: o.nama_paket });
         return tampilSiap();
       }

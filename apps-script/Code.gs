@@ -41,6 +41,13 @@ var SKEMA = {
   Settings: ['kunci', 'nilai']
 };
 
+/**
+ * Tipe paket:
+ *   guest   kuis gratis, berisi soal, tanpa login, harga 0
+ *   ujian   ujian khusus member, berisi soal, harga 0, dibuka dengan 1 kuota
+ *   member  paket kuota yang dijual lewat Midtrans, tidak berisi soal
+ */
+var TIPE = ['guest', 'ujian', 'member'];
 var KATEGORI = ['TWK', 'TIU', 'TKP'];
 var HURUF = ['a', 'b', 'c', 'd', 'e'];
 
@@ -74,14 +81,19 @@ function setupDatabase() {
   console.log('Database siap.' + (kurang.length ? ' Script Properties yang belum diisi: ' + kurang.join(', ') : ''));
 }
 
-/** Opsional: isi 2 paket contoh. Hanya jalan kalau tab Packages masih kosong. */
+/** Opsional: isi 5 paket contoh, tanpa soal. Hanya jalan kalau tab Packages masih kosong. */
 function isiPaketContoh() {
   denganKunci_(function () {
     if (tabel_('Packages').semua().length) throw new Error('Tab Packages sudah berisi data.');
     tabel_('Packages').tambah([
-      { package_id: 'KUIS-01', nama_paket: 'Tryout SKD 1', tipe: 'guest', harga: 15000, jumlah_kuota: 1, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'aktif' },
-      { package_id: 'MEMBER-5X', nama_paket: 'Paket 5x Tryout', tipe: 'member', harga: 60000, jumlah_kuota: 5, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'aktif' }
-    ]);
+      ['KUIS-01', 'Kuis Gratis SKD', 'guest', 0, 1],
+      ['UJIAN-01', 'Tryout SKD Member 1', 'ujian', 0, 1],
+      ['MEMBER-1X', 'Sekali Ujian', 'member', 15000, 1],
+      ['MEMBER-5X', 'Paket 5x Tryout', 'member', 60000, 5],
+      ['MEMBER-10X', 'Paket 10x Tryout', 'member', 100000, 10]
+    ].map(function (p) {
+      return { package_id: p[0], nama_paket: p[1], tipe: p[2], harga: p[3], jumlah_kuota: p[4], durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'aktif' };
+    }));
   });
 }
 
@@ -224,7 +236,7 @@ function terapkanStatus_(n) {
         if (!u || !p) throw new Error('User/paket hilang untuk order lunas ' + t.order_id);
         users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) + angka_(p.jumlah_kuota), paket_aktif: p.nama_paket });
         trx.ubah(t, { status: 'paid' });
-      } else {
+      } else { // kuis tamu berbayar dari sebelum kuis tamu digratiskan
         trx.ubah(t, { status: 'paid', access_token: acak_(48) });
       }
       return 'paid';
@@ -324,12 +336,10 @@ function checkoutGuest_(b) {
   var pembeli = { nama: teks_(b.nama, 'Nama', 2, 100), email: email_(b.email, false), no_wa: wa_(b.no_wa) };
   if (!pembeli.email && !pembeli.no_wa) gagal_('INPUT', 'Isi email atau nomor WhatsApp.');
   var paket = ambilPaket_(b.package_id, 'guest');
+  // Kuis lama yang masih berharga (atau harganya kosong) ditolak sampai admin menyimpannya dengan harga 0.
+  if (paket.harga !== '0') gagal_('HARGA', 'Kuis ini belum dibuka untuk umum.');
   if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk kuis ini belum tersedia.');
-  return paket.harga === '0' ? bukaIkhlas_(paket, pembeli) : buatTransaksi_(paket, pembeli);
-}
-
-/** Kuis berharga 0 (bayar ikhlas): tidak ada tagihan, jadi langsung lunas tanpa Midtrans. Harga kosong bukan 0. */
-function bukaIkhlas_(paket, pembeli) {
+  // Tidak ada tagihan, jadi langsung lunas tanpa Midtrans.
   var token = acak_(48);
   denganKunci_(function () {
     tabel_('Transactions').tambah([{
@@ -452,16 +462,19 @@ function pembahasan_(b, userId) {
 // UJIAN
 // ============================================================================
 
-/** Memakai 1 kuota. Ujian yang masih berjalan dilanjutkan tanpa memotong kuota lagi. */
+/**
+ * Memakai 1 kuota, hanya untuk tipe ujian. Ujian yang masih berjalan dilanjutkan tanpa memotong kuota lagi.
+ * Sesi dicari sebelum tipe diperiksa, supaya sesi yang dibuka sebelum ada tipe ujian tetap bisa dilanjutkan.
+ */
 function mulaiUjianMember_(b, userId) {
-  var paket = ambilPaket_(b.package_id);
-  if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk paket ini belum tersedia.');
   return denganKunci_(function () {
     var berjalan = tabel_('Sessions').semua().filter(function (s) {
-      return s.user_id === userId && s.package_id === paket.package_id && s.status === 'berjalan' && Date.parse(s.waktu_batas) > Date.now();
+      return s.user_id === userId && s.package_id === String(b.package_id) && s.status === 'berjalan' && Date.parse(s.waktu_batas) > Date.now();
     })[0];
     if (berjalan) return { access_token: berjalan.access_token, lanjutan: true };
 
+    var paket = ambilPaket_(b.package_id, 'ujian');
+    if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk paket ini belum tersedia.');
     var users = tabel_('Users');
     var u = ambilUser_(userId);
     if (angka_(u.kuota_tryout) < 1) gagal_('KUOTA', 'Kuota tryout habis. Silakan beli paket dulu.');
@@ -587,10 +600,12 @@ function tokenUjian_(b) {
 
 function adminSimpanPaket_(b) {
   var p = b.paket || {};
+  var tipe = pilih_(p.tipe, TIPE, 'Tipe');
+  if (tipe !== 'member' && String(p.harga) !== '0') gagal_('INPUT', 'Harga kuis gratis dan ujian khusus member harus 0.');
   var data = {
     nama_paket: teks_(p.nama_paket, 'Nama paket', 3, 100),
-    tipe: pilih_(p.tipe, ['guest', 'member'], 'Tipe'),
-    harga: bulat_(p.harga, 'Harga', p.tipe === 'guest' ? 0 : 1, 100000000), // 0 = bayar ikhlas
+    tipe: tipe,
+    harga: tipe === 'member' ? bulat_(p.harga, 'Harga', 1, 100000000) : 0,
     jumlah_kuota: bulat_(p.jumlah_kuota, 'Jumlah kuota', 1, 1000),
     durasi_menit: bulat_(p.durasi_menit, 'Durasi', 1, 600),
     passing_twk: bulat_(p.passing_twk, 'Passing TWK', 0, 1000),
@@ -613,7 +628,7 @@ function adminSimpanPaket_(b) {
 }
 
 /**
- * QRIS dukungan untuk kuis bayar ikhlas. Selama admin belum pernah mengubahnya, dipakai QRIS_AWAL_ID di Drive.
+ * QRIS bayar seikhlasnya untuk kuis gratis. Selama admin belum pernah mengubahnya, dipakai QRIS_AWAL_ID di Drive.
  * Satu sel Sheets memuat paling banyak 50.000 karakter, jadi gambar dipecah ke baris qris_1, qris_2, dan
  * seterusnya. Baris "qris" berisi jumlah pecahannya, 0 kalau dihapus admin.
  */

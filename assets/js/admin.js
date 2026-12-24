@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const modal = id => bootstrap.Modal.getOrCreateInstance($(id));
 const HURUF = ['A', 'B', 'C', 'D', 'E'];
 const KUNCI_TOKEN = 'tryout.admin'; // sessionStorage: hilang saat tab ditutup
+const JENIS = { guest: 'Kuis gratis (tamu)', ujian: 'Ujian khusus member', member: 'Paket kuota (member)' };
 let paket = [], soal = [], sedangUbah = null, hasilParse = [];
 
 const token = () => { try { return sessionStorage.getItem(KUNCI_TOKEN); } catch { return null; } };
@@ -65,6 +66,7 @@ async function isi(id, ambil) {
   try { $(id).replaceChildren(await ambil()); } catch (e) { $(id).replaceChildren(el('p', { class: 'kosong' }, e.message)); }
 }
 const tautan = (label, aksi) => el('button', { type: 'button', class: 'btn btn-link p-0 me-3', onclick: aksi }, label);
+const BELUM_ADA_KUIS = 'Buat kuis gratis atau ujian khusus member dulu di tab Paket dan harga.';
 const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket || id;
 
 const MUAT = {
@@ -80,14 +82,15 @@ const MUAT = {
     paket = await admin('adminPaket');
     isiPilihan();
     return tabel(['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'Passing TWK / TIU / TKP', 'Status', ''], paket.map(p => [
-      p.nama_paket, p.tipe === 'guest' ? 'Kuis satuan' : 'Paket member', rupiah(p.harga), p.jumlah_kuota, p.durasi_menit + ' menit',
-      `${p.passing_twk} / ${p.passing_tiu} / ${p.passing_tkp}`, p.status === 'aktif' ? 'Aktif' : 'Nonaktif', tautan('Ubah', () => bukaPaket(p))
+      p.nama_paket, JENIS[p.tipe] || p.tipe, p.tipe !== 'member' && p.harga ? el('span', {}, rupiah(p.harga), el('br'), el('small', { class: 'gagal' }, 'Belum tampil, harus 0')) : rupiah(p.harga),
+      ...(p.tipe === 'member' ? [p.jumlah_kuota, '-', '-'] : ['-', p.durasi_menit + ' menit', `${p.passing_twk} / ${p.passing_tiu} / ${p.passing_tkp}`]),
+      p.status === 'aktif' ? 'Aktif' : 'Nonaktif', tautan('Ubah', () => bukaPaket(p))
     ]), 'Belum ada paket. Tambahkan paket pertama.');
   }),
   soal: () => isi('isiSoal', async () => {
     const id = $('soalPaket').value;
     $('jumlahSoal').textContent = '';
-    if (!id) return el('p', { class: 'kosong' }, 'Buat paket jenis kuis satuan dulu.');
+    if (!id) return el('p', { class: 'kosong' }, BELUM_ADA_KUIS);
     soal = await admin('adminSoal', { package_id: id });
     const n = k => soal.filter(q => q.kategori === k).length;
     $('jumlahSoal').textContent = `${soal.length} soal: TWK ${n('TWK')}, TIU ${n('TIU')}, TKP ${n('TKP')}. Susunan SKD resmi: 30, 35, 45.`;
@@ -112,12 +115,26 @@ document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
 
 // ---------- paket ----------
-const BAWAAN = { nama_paket: '', tipe: 'guest', harga: 15000, jumlah_kuota: 1, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'nonaktif' };
+const BAWAAN = { nama_paket: '', tipe: 'guest', harga: 0, jumlah_kuota: 1, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'nonaktif' };
+$('pTipe').replaceChildren(...Object.entries(JENIS).map(([value, label]) => el('option', { value }, label)));
+$('pTipe').onchange = () => aturJenis();
+/** Hanya paket kuota yang punya harga dan kuota. Durasi dan passing grade hanya untuk yang berisi soal. */
+function aturJenis() {
+  const dijual = $('pTipe').value === 'member', hargaLama = sedangUbah ? sedangUbah.harga : 0;
+  document.querySelectorAll('#formPaket [data-untuk]').forEach(x => { x.hidden = (x.dataset.untuk === 'member') !== dijual; });
+  $('pHarga').readOnly = !dijual;
+  $('pHarga').classList.toggle('bg-body-secondary', !dijual);
+  $('pHarga').value = dijual ? hargaLama || '' : 0;
+  $('ketHarga').textContent = dijual ? 'Dibayar lewat Midtrans.'
+    : hargaLama ? `Harga lama ${rupiah(hargaLama)} menjadi 0 setelah disimpan.`
+    : $('pTipe').value === 'guest' ? 'Selalu 0. Peserta bisa bayar seikhlasnya lewat QRIS.' : 'Selalu 0. Dibuka dengan 1 kuota member.';
+}
 $('btnPaketBaru').onclick = () => bukaPaket(null);
 function bukaPaket(p) {
   sedangUbah = p;
   $('judulPaket').textContent = p ? 'Ubah paket' : 'Tambah paket';
   for (const [k, v] of Object.entries(BAWAAN)) $('formPaket').elements[k].value = p ? p[k] : v;
+  aturJenis();
   pesanSalah($('formPaket'), '');
   modal('modalPaket').show();
 }
@@ -125,7 +142,11 @@ $('formPaket').onsubmit = e => {
   e.preventDefault();
   const f = e.currentTarget;
   jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
-    const d = Object.fromEntries(Object.keys(BAWAAN).map(k => [k, f.elements[k].value]));
+    const d = Object.fromEntries(Object.entries(BAWAAN).map(([k, v]) => {
+      const e = f.elements[k];
+      // Kolom tersembunyi memakai nilai yang sudah tersimpan, supaya isian yang batal dipakai tidak ikut terkirim.
+      return [k, e.closest('[hidden]') ? (sedangUbah && sedangUbah[k]) || v : e.value];
+    }));
     if (sedangUbah) d.package_id = sedangUbah.package_id;
     await admin('adminSimpanPaket', { paket: d });
     modal('modalPaket').hide();
@@ -133,11 +154,11 @@ $('formPaket').onsubmit = e => {
     MUAT.paket();
   });
 };
-/** Soal dimasukkan ke kuis satuan. Member memakai kuotanya untuk kuis yang sama. */
+/** Soal hanya ada di kuis gratis dan ujian khusus member. */
 function isiPilihan() {
   document.querySelectorAll('.pilih-paket').forEach(s => {
     const lama = s.value;
-    s.replaceChildren(...paket.filter(p => p.tipe === 'guest').map(p => el('option', { value: p.package_id }, p.nama_paket)));
+    s.replaceChildren(...paket.filter(p => p.tipe !== 'member').map(p => el('option', { value: p.package_id }, `${p.nama_paket} - ${JENIS[p.tipe]}`)));
     if ([...s.options].some(o => o.value === lama)) s.value = lama;
   });
 }
@@ -147,7 +168,7 @@ $('soalPaket').onchange = () => MUAT.soal();
 $('btnSoalBaru').onclick = () => bukaSoal(null);
 $('sKategori').onchange = () => gambarOpsi(bacaOpsi());
 function bukaSoal(q) {
-  if (!$('soalPaket').value) return kabar('Buat paket jenis kuis satuan dulu.');
+  if (!$('soalPaket').value) return kabar(BELUM_ADA_KUIS);
   sedangUbah = q;
   $('judulSoal').textContent = q ? 'Ubah soal' : 'Tambah soal';
   $('sKategori').value = q ? q.kategori : 'TWK';

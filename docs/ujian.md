@@ -30,12 +30,12 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 - Konfirmasi dulu, sebutkan jumlah soal yang kosong dan ragu-ragu.
 - `API.panggil('selesaiUjian', { access_token, jawaban: { [question_id]: 'A' } })` mengembalikan `hasil`: `nama, nama_paket, skor_twk, skor_tiu, skor_tkp, total_skor, status_lulus, waktu_selesai`.
 - Kalau gagal karena jaringan atau kode `SIBUK`, jawaban tidak boleh hilang: tampilkan pesan dan coba lagi otomatis. Kirim ulang aman, server tidak menilai dua kali.
-- Kuis bayar ikhlas (harga 0): layar hasil menampilkan QRIS yang diatur di panel admin (`API.panggil('qris')` mengembalikan `gambar` dan `unduh`). Kalau belum dipasang, bagian itu tersembunyi.
+- Kuis gratis (tipe `guest`): layar hasil menampilkan QRIS yang diatur di panel admin (`API.panggil('qris')` mengembalikan `gambar` dan `unduh`). Kalau belum dipasang, bagian itu tersembunyi.
 - Setelah berhasil: hapus simpanan jawaban, hapus `Simpan.hapus('siap')` kalau tokennya sama, tampilkan TWK, TIU, TKP, total, dan Lulus / Tidak Lulus.
 
 ## Selesai dikerjakan kalau
 
 - Refresh di tengah ujian tidak menghilangkan jawaban dan tidak mengulang timer.
-- Alur penuh lolos di `node tests/server.js`: bayar, kerjakan, kirim, skor tampil.
+- Alur penuh lolos di `node tests/server.js`: buka kuis gratis atau pakai kuota, kerjakan, kirim, skor tampil.
 - Tidak ada geser samping di layar 375px.
 - `UJIAN_SIAP` diubah ke `true`.

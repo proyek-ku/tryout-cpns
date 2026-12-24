@@ -6,7 +6,7 @@ Frontend statis di GitHub Pages, backend Google Apps Script, database Google She
 
 ```
 tryout-cpns/
-├── index.html              landing: kuis tamu, paket member, login, dashboard member
+├── index.html              landing: kuis gratis, paket member, login, dashboard member
 ├── ujian.html              antarmuka CAT, spesifikasi di docs/ujian.md
 ├── admin.html              panel admin + import soal massal
 ├── assets/
@@ -29,6 +29,16 @@ tryout-cpns/
 
 Jangan pernah menaruh Server Key Midtrans atau password admin di repo ini. Tempatnya di Script Properties.
 
+## Jenis paket
+
+| Jenis di admin | `tipe` | Harga | Keterangan |
+|---|---|---|---|
+| Kuis gratis (tamu) | `guest` | 0 | Berisi soal. Dikerjakan tanpa login, lalu muncul QRIS bayar seikhlasnya. |
+| Ujian khusus member | `ujian` | 0 | Berisi soal. Tidak dijual sendiri, dibuka member dengan 1 kuota. |
+| Paket kuota (member) | `member` | di atas 0 | Tidak berisi soal. Dibayar lewat Midtrans, menambah kuota. |
+
+Paket kuota baru bisa dibeli kalau ada ujian khusus member yang aktif dan sudah punya soal. Kuis tamu lama yang masih berharga tidak tampil di halaman depan. Untuk membukanya, simpan ulang di panel admin sebagai kuis gratis atau ujian khusus member.
+
 ## Pasang backend
 
 1. Buka project Apps Script, lalu Project Settings > Script Properties. Isi:
@@ -37,7 +47,7 @@ Jangan pernah menaruh Server Key Midtrans atau password admin di repo ini. Tempa
    - `MIDTRANS_IS_PRODUCTION`: `false`
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD`: minimal 10 karakter
-2. Jalankan fungsi `setupDatabase`, setujui izin yang diminta. Opsional: jalankan `isiPaketContoh`.
+2. Jalankan fungsi `setupDatabase`, setujui izin yang diminta. Opsional: jalankan `isiPaketContoh` untuk mengisi lima paket contoh. Soalnya dimasukkan sendiri lewat panel admin.
 3. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhiran `/exec`.
 4. Dashboard Midtrans (Sandbox) > Settings > Payment > Notification URL: tempel URL `/exec`.
 

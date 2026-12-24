@@ -4,7 +4,8 @@ const w = require('./gas-palsu')(), akar = path.join(__dirname, '..');
 Object.assign(w.props, { MIDTRANS_SERVER_KEY: 'uji-server', MIDTRANS_SIGNATURE_KEY: 'uji-tanda', ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'admin-lokal-uji' });
 w.ctx.setupDatabase(); w.ctx.isiPaketContoh();
 const opsi = { A: 'Pilihan A', B: '<b>B</b>', C: '1/2', D: 'Pilihan D', E: 'Pilihan E' };
-if (!process.env.TANPA_SOAL) w.post({ action: 'adminImportSoal', token: w.post({ action: 'adminLogin', username: 'admin', password: 'admin-lokal-uji' }).data.token, package_id: 'KUIS-01', soal: [
+const token = w.post({ action: 'adminLogin', username: 'admin', password: 'admin-lokal-uji' }).data.token;
+if (!process.env.TANPA_SOAL) for (const package_id of ['KUIS-01', 'UJIAN-01']) w.post({ action: 'adminImportSoal', token, package_id, soal: [
   { kategori: 'TWK', pertanyaan: 'Contoh TWK <img src=x onerror=window.kena=1>', opsi, kunci: 'B', pembahasan: 'Penjelasan TWK' },
   { kategori: 'TIU', pertanyaan: 'Contoh TIU', opsi, kunci: 'C', pembahasan: 'Penjelasan TIU' },
   { kategori: 'TKP', pertanyaan: 'Contoh TKP', opsi, poin: { A: 3, B: 5, C: 1, D: 4, E: 2 }, pembahasan: '' }] });

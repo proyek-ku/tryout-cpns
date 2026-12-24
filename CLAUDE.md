@@ -11,12 +11,20 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings`.
 - Pembayaran: Midtrans Snap, masih **Sandbox**.
 
+Tipe paket (kolom `tipe` di `Packages`):
+
+| Tipe | Isi | Harga | Cara membuka |
+|---|---|---|---|
+| `guest` | soal | selalu 0 | siapa saja tanpa login, QRIS bayar seikhlasnya di layar hasil |
+| `ujian` | soal | selalu 0, tidak dijual sendiri | member login, memotong 1 kuota |
+| `member` | kuota, tanpa soal | wajib di atas 0 | member login, bayar lewat Midtrans |
+
 `README.md` berisi struktur file dan cara pasang backend.
 
 ## Status
 
 - [x] Backend online, webhook Midtrans terpasang
-- [x] `index.html`: landing, checkout tamu, login, dashboard member
+- [x] `index.html`: landing, kuis gratis, paket member, login, dashboard member
 - [x] `admin.html`: paket, soal, import massal, transaksi, nilai
 - [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
 - [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
@@ -26,9 +34,10 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
 2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
-4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu berharga 0 (bayar ikhlas) langsung `paid` karena tidak ada tagihan. QRIS dukungan di layar hasil tidak dicek dan tidak pernah membuka akses.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan. QRIS di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
-6. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
+6. Tamu tidak pernah lewat Midtrans, dan kuota tidak pernah terpakai di kuis `guest`. Kuis `guest` lama yang harganya bukan 0 ditolak `checkoutGuest` sampai admin menyimpannya dengan harga 0, jangan digratiskan otomatis.
+7. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
 
 ## Hal yang mudah salah
 
@@ -37,6 +46,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - Fetch ke Apps Script harus `Content-Type: text/plain`. Header lain memicu preflight yang tidak bisa dijawab.
 - Mengubah `Code.gs` di repo **tidak** mengubah backend. Andre harus menempelnya ke Apps Script, lalu Deploy > Manage deployments > Edit > New version supaya URL tetap. Beri tahu dia setiap kali ini perlu.
 - File di `assets/` dipanggil dengan `?v=N`. Naikkan N di ketiga HTML setiap kali JS atau CSS berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
+- Cabang `guest` di `terapkanStatus_` dan `pantau()` (`index.js`) dipertahankan untuk order kuis tamu berbayar dari versi lama. `mulaiUjianMember_` juga mencari sesi berjalan sebelum memeriksa tipe, demi sesi lama.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah
