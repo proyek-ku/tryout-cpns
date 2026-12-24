@@ -224,7 +224,7 @@ function tampilHasil(h) {
 /** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau QRIS belum dipasang admin. */
 function dukungan() {
   const kotak = el('section', { class: 'dukungan', hidden: true, 'aria-labelledby': 'judulDukungan' });
-  ambilQris().then(({ gambar, unduh }) => {
+  API.panggil('qris').then(({ gambar, unduh }) => {
     if (!gambar) return;
     kotak.append(
       el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),

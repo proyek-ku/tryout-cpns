@@ -44,14 +44,19 @@ test('kuis harga 0 langsung terbuka tanpa Midtrans; harga kosong dan paket membe
   const h = w.sheets.Packages.d; h[1][h[0].indexOf('harga')] = '';
   assert.equal(kode(tamu(w)), 'HARGA');
 });
-test('QRIS: hanya admin yang menyimpan, tab dibuat otomatis, gambar tidak valid ditolak', () => {
-  const w = siap(), gambar = 'data:image/jpeg;base64,/9j/4A+b==', simpan = (g, token = w.admin) => w.post({ action: 'adminSimpanQris', token, gambar: g });
+test('QRIS: awal dari Drive, bisa diganti gambar besar, dihapus, lalu dipasang lagi', () => {
+  const w = siap(), aksi = (action, d = {}, token = w.admin) => w.post({ action, token, ...d }), tampil = () => w.post({ action: 'qris' }).data;
+  const besar = 'data:image/jpeg;base64,' + 'Ab+/'.repeat(50000) + 'AA==', kecil = 'data:image/png;base64,iVBORw0=';
+  const bukanAdmin = member(w);
   delete w.sheets.Settings; // database lama belum punya tab ini
-  assert.equal(w.post({ action: 'qris' }).data.gambar, '');
-  assert.equal(kode(simpan(gambar, member(w))), 'LOGIN');
-  for (const g of ['', 'https://x.id/a.jpg', 'data:image/svg+xml;base64,AAAA', gambar + '"', 'data:image/jpeg;base64,' + 'A'.repeat(49000)]) assert.equal(kode(simpan(g)), 'INPUT');
-  assert.ok(simpan('data:image/jpeg;base64,AAAA').ok); assert.ok(simpan(gambar).ok);
-  assert.equal(w.post({ action: 'qris' }).data.gambar, gambar); assert.equal(w.baris('Settings').length, 1);
+  assert.match(tampil().gambar, /^https:\/\/lh3\.googleusercontent\.com\/d\//);
+  for (const a of ['adminSimpanQris', 'adminHapusQris']) assert.equal(kode(aksi(a, { gambar: kecil }, bukanAdmin)), 'LOGIN');
+  for (const g of ['', 'https://x.id/a.jpg', 'data:image/svg+xml;base64,AAAA', kecil + '"', 'data:image/jpeg;base64,' + 'A'.repeat(700000)]) assert.equal(kode(aksi('adminSimpanQris', { gambar: g })), 'INPUT');
+  assert.ok(aksi('adminSimpanQris', { gambar: besar }).ok); assert.equal(tampil().gambar, besar);
+  assert.ok(w.baris('Settings').every(b => String(b.nilai).length < 50000));
+  assert.ok(aksi('adminSimpanQris', { gambar: kecil }).ok); assert.deepEqual(tampil(), { gambar: kecil, unduh: kecil }); assert.equal(w.baris('Settings').length, 2);
+  assert.ok(aksi('adminHapusQris').ok); assert.equal(tampil().gambar, '');
+  assert.ok(aksi('adminSimpanQris', { gambar: besar }).ok); assert.equal(tampil().gambar, besar);
 });
 test('mode production memakai host production', () => {
   const w = siap(); w.props.MIDTRANS_IS_PRODUCTION = 'true'; tamu(w);

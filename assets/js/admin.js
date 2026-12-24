@@ -69,9 +69,11 @@ const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket 
 
 const MUAT = {
   qris: () => isi('isiQris', async () => {
-    const { gambar } = await ambilQris();
-    $('formQris').hidden = Boolean(window.KONFIG.QRIS_DRIVE_ID);
-    return gambar ? el('div', {}, el('p', {}, (window.KONFIG.QRIS_DRIVE_ID ? 'Gambar ini diambil dari Google Drive, file "QRIS Tryout CPNS.jpg". Untuk menggantinya, klik kanan file itu di Drive, pilih Kelola versi, lalu unggah gambar baru. ' : 'Yang tampil sekarang. ') + 'Coba pindai dengan HP untuk memastikan nama dan QR-nya terbaca.'), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS yang tampil ke peserta', referrerpolicy: 'no-referrer' }))
+    const { gambar } = await API.panggil('qris');
+    $('formQris').querySelector('[type=submit]').textContent = gambar ? 'Ganti QRIS' : 'Simpan QRIS';
+    return gambar ? el('div', {}, el('p', {}, 'Yang tampil sekarang. Coba pindai dengan HP untuk memastikan nama dan QR-nya terbaca.'),
+      el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS yang tampil ke peserta', referrerpolicy: 'no-referrer' }),
+      el('button', { type: 'button', class: 'btn btn-outline-danger', onclick: hapusQris }, 'Hapus QRIS'))
       : el('p', { class: 'kosong' }, 'Belum ada QRIS. Bagian bayar ikhlas tersembunyi sampai gambarnya dipasang.');
   }),
   paket: () => isi('isiPaket', async () => {
@@ -190,18 +192,28 @@ $('formSoal').onsubmit = e => {
     MUAT.soal();
   });
 };
-function bukaHapus(q) {
-  sedangUbah = q;
-  $('isiHapus').textContent = q.pertanyaan.slice(0, 200);
+/** Dialog hapus dipakai bersama. aksi() dijalankan setelah admin menekan tombol hapus. */
+let aksiHapus = null;
+function tanyaHapus(judul, isi, catatan, tombol, aksi) {
+  $('judulHapus').textContent = judul;
+  $('isiHapus').textContent = isi;
+  $('catatanHapus').textContent = catatan;
+  $('btnHapus').textContent = tombol;
+  aksiHapus = aksi;
   pesanSalah($('modalHapus'), '');
   modal('modalHapus').show();
 }
 $('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Menghapus...', async () => {
-  await admin('adminHapusSoal', { question_id: sedangUbah.question_id });
+  await aksiHapus();
   modal('modalHapus').hide();
-  kabar('Soal dihapus.');
-  MUAT.soal();
 });
+function bukaHapus(q) {
+  tanyaHapus('Hapus soal ini?', q.pertanyaan.slice(0, 200), 'Soal yang dihapus tidak bisa dikembalikan.', 'Hapus soal', async () => {
+    await admin('adminHapusSoal', { question_id: q.question_id });
+    kabar('Soal dihapus.');
+    MUAT.soal();
+  });
+}
 
 // ---------- import ----------
 const CONTOH = `[TWK]
@@ -268,22 +280,38 @@ $('btnImport').onclick = async e => {
 };
 
 // ---------- QRIS ----------
-/** Mengecilkan gambar sampai muat di satu sel Google Sheets. */
-async function kecilkan(berkas) {
+const MAKS_QRIS = 700000; // sama dengan KONFIG.MAKS_QRIS di Code.gs
+/** Memakai berkas asli kalau cukup kecil. Yang besar dikecilkan sampai muat. */
+async function siapkanQris(berkas) {
   let g;
   try { g = await createImageBitmap(berkas); } catch { throw new Error('Gambar tidak bisa dibaca. Pakai JPG atau PNG.'); }
+  if (/^image\/(jpeg|png|webp)$/.test(berkas.type) && berkas.size < MAKS_QRIS * 0.74) {
+    return new Promise((ok, gagal) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = () => gagal(new Error('Gambar tidak bisa dibaca. Pakai JPG atau PNG.'));
+      r.readAsDataURL(berkas);
+    });
+  }
   const kanvas = el('canvas'), c = kanvas.getContext('2d');
-  for (const lebar of [900, 750, 600, 500, 400]) {
-    const skala = Math.min(1, lebar / g.width);
+  for (const sisi of [1600, 1200, 900]) {
+    const skala = Math.min(1, sisi / Math.max(g.width, g.height));
     kanvas.width = Math.round(g.width * skala);
     kanvas.height = Math.round(g.height * skala);
     c.fillStyle = '#fff';
     c.fillRect(0, 0, kanvas.width, kanvas.height);
     c.drawImage(g, 0, 0, kanvas.width, kanvas.height);
-    const hasil = kanvas.toDataURL('image/jpeg', 0.75);
-    if (hasil.length <= 49000) return hasil;
+    const hasil = kanvas.toDataURL('image/jpeg', 0.85);
+    if (hasil.length <= MAKS_QRIS) return hasil;
   }
-  throw new Error('Gambar terlalu rumit. Potong dulu sampai hanya bagian QRIS-nya.');
+  throw new Error('Gambar terlalu besar. Pakai gambar yang lebih kecil dari 500 KB.');
+}
+function hapusQris() {
+  tanyaHapus('Hapus QRIS?', 'Bagian bayar ikhlas akan hilang dari layar hasil peserta.', 'Kamu bisa mengunggah QRIS baru kapan saja.', 'Hapus QRIS', async () => {
+    await admin('adminHapusQris');
+    kabar('QRIS dihapus.');
+    MUAT.qris();
+  });
 }
 $('formQris').onsubmit = e => {
   e.preventDefault();
@@ -291,7 +319,7 @@ $('formQris').onsubmit = e => {
   jalankan(f, f.querySelector('button'), 'Menyimpan...', async () => {
     const berkas = $('qBerkas').files[0];
     if (!berkas) throw new Error('Pilih gambar QRIS dulu.');
-    await admin('adminSimpanQris', { gambar: await kecilkan(berkas) });
+    await admin('adminSimpanQris', { gambar: await siapkanQris(berkas) });
     f.reset();
     kabar('QRIS tersimpan.');
     MUAT.qris();

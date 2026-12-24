@@ -15,6 +15,9 @@
 // ID spreadsheet database. Bukan rahasia, selama spreadsheet-nya tidak dibagikan.
 var SPREADSHEET_ID = '1VnrY18grmtA0CCFuP9jR-u_bc5m_qJyA558thHDWnI4';
 
+// Gambar QRIS awal di Google Drive. File-nya harus dibagikan "Siapa saja yang memiliki link".
+var QRIS_AWAL_ID = '1QkUQvC0JaDb-BYbTEGVPahNhrtVxNleP';
+
 var KONFIG = {
   ZONA: 'Asia/Jakarta',
   TOLERANSI_KIRIM_MENIT: 15,   // jawaban masih diterima sekian menit setelah waktu habis
@@ -23,7 +26,8 @@ var KONFIG = {
   ITERASI_HASH: 300,
   MAKS_GAGAL_LOGIN: 5,
   BLOKIR_LOGIN_DETIK: 900,
-  MAKS_IMPORT: 500
+  MAKS_IMPORT: 500,
+  MAKS_QRIS: 700000            // panjang data URL, kira-kira gambar 500 KB
 };
 
 var SKEMA = {
@@ -117,7 +121,8 @@ var AKSI_ADMIN = {
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
   adminHapusSoal: adminHapusSoal_,
-  adminSimpanQris: adminSimpanQris_
+  adminSimpanQris: adminSimpanQris_,
+  adminHapusQris: adminHapusQris_
 };
 
 function doGet(e) {
@@ -607,21 +612,43 @@ function adminSimpanPaket_(b) {
   });
 }
 
-/** Gambar QRIS dukungan untuk kuis bayar ikhlas, sebagai data URL. Kosong kalau belum dipasang. */
+/**
+ * QRIS dukungan untuk kuis bayar ikhlas. Selama admin belum pernah mengubahnya, dipakai QRIS_AWAL_ID di Drive.
+ * Satu sel Sheets memuat paling banyak 50.000 karakter, jadi gambar dipecah ke baris qris_1, qris_2, dan
+ * seterusnya. Baris "qris" berisi jumlah pecahannya, 0 kalau dihapus admin.
+ */
 function qris_() {
-  var ada = bukaDatabase_().getSheetByName('Settings') && tabel_('Settings').cari('kunci', 'qris');
-  return { gambar: ada ? ada.nilai : '' };
+  var data = {};
+  if (bukaDatabase_().getSheetByName('Settings')) {
+    tabel_('Settings').semua().forEach(function (o) { data[o.kunci] = o.nilai; });
+  }
+  if (!punya_(data, 'qris')) {
+    return { gambar: 'https://lh3.googleusercontent.com/d/' + QRIS_AWAL_ID + '=w1200', unduh: 'https://drive.google.com/uc?export=download&id=' + QRIS_AWAL_ID };
+  }
+  var gambar = '';
+  for (var i = 1; i <= angka_(data.qris); i++) gambar += data['qris_' + i] || '';
+  return { gambar: gambar, unduh: gambar };
 }
 
 function adminSimpanQris_(b) {
   var gambar = String(b.gambar || '');
-  // Satu sel Google Sheets memuat paling banyak 50.000 karakter.
-  if (gambar.length > 49000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(gambar)) gagal_('INPUT', 'Gambar QRIS tidak valid atau terlalu besar.');
-  return denganKunci_(function () {
+  if (gambar.length > KONFIG.MAKS_QRIS || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]+=*$/.test(gambar)) gagal_('INPUT', 'Gambar QRIS tidak valid atau terlalu besar.');
+  tulisQris_(gambar);
+  return { tersimpan: true };
+}
+
+function adminHapusQris_() {
+  tulisQris_('');
+  return { terhapus: true };
+}
+
+function tulisQris_(gambar) {
+  denganKunci_(function () {
     setupDatabase(); // membuat tab Settings kalau belum ada
-    var t = tabel_('Settings'), lama = t.cari('kunci', 'qris');
-    if (lama) t.ubah(lama, { nilai: gambar }); else t.tambah([{ kunci: 'qris', nilai: gambar }]);
-    return { tersimpan: true };
+    var t = tabel_('Settings'), pecahan = gambar.match(/.{1,45000}/g) || [];
+    // Dari bawah ke atas, karena menghapus baris menggeser baris di bawahnya.
+    t.semua().filter(function (o) { return /^qris(_\d+)?$/.test(o.kunci); }).reverse().forEach(t.hapus);
+    t.tambah([{ kunci: 'qris', nilai: pecahan.length }].concat(pecahan.map(function (x, i) { return { kunci: 'qris_' + (i + 1), nilai: x }; })));
   });
 }
 

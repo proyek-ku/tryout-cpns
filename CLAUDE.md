@@ -36,6 +36,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - Balasan webhook memakai `HtmlService`. `ContentService` membalas 302, yang oleh Midtrans dianggap gagal.
 - Fetch ke Apps Script harus `Content-Type: text/plain`. Header lain memicu preflight yang tidak bisa dijawab.
 - Mengubah `Code.gs` di repo **tidak** mengubah backend. Andre harus menempelnya ke Apps Script, lalu Deploy > Manage deployments > Edit > New version supaya URL tetap. Beri tahu dia setiap kali ini perlu.
+- File di `assets/` dipanggil dengan `?v=N`. Naikkan N di ketiga HTML setiap kali JS atau CSS berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah
