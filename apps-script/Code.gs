@@ -252,10 +252,12 @@ function sinkronkan_(orderId) {
   terapkanStatus_(r.isi);
 }
 
+function nomorOrder_() { return 'TRX-' + Utilities.formatDate(new Date(), KONFIG.ZONA, 'yyMMddHHmmss') + '-' + acak_(8); }
+
 function buatTransaksi_(paket, pembeli) {
   var harga = angka_(paket.harga);
   if (harga <= 0 || harga % 1 !== 0) gagal_('HARGA', 'Harga paket belum diatur dengan benar.');
-  var orderId = 'TRX-' + Utilities.formatDate(new Date(), KONFIG.ZONA, 'yyMMddHHmmss') + '-' + acak_(8);
+  var orderId = nomorOrder_();
 
   denganKunci_(function () {
     tabel_('Transactions').tambah([{
@@ -315,7 +317,20 @@ function checkoutGuest_(b) {
   if (!pembeli.email && !pembeli.no_wa) gagal_('INPUT', 'Isi email atau nomor WhatsApp.');
   var paket = ambilPaket_(b.package_id, 'guest');
   if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk kuis ini belum tersedia.');
-  return buatTransaksi_(paket, pembeli);
+  return paket.harga === '0' ? bukaIkhlas_(paket, pembeli) : buatTransaksi_(paket, pembeli);
+}
+
+/** Kuis berharga 0 (bayar ikhlas): tidak ada tagihan, jadi langsung lunas tanpa Midtrans. Harga kosong bukan 0. */
+function bukaIkhlas_(paket, pembeli) {
+  var token = acak_(48);
+  denganKunci_(function () {
+    tabel_('Transactions').tambah([{
+      order_id: nomorOrder_(), tipe: paket.tipe, user_id: '', nama: pembeli.nama, email: pembeli.email,
+      no_wa: pembeli.no_wa, package_id: paket.package_id, amount: 0, status: 'paid',
+      snap_token: '', access_token: token, created_at: iso_(new Date())
+    }]);
+  });
+  return { access_token: token };
 }
 
 function checkoutMember_(b, userId) {
@@ -567,7 +582,7 @@ function adminSimpanPaket_(b) {
   var data = {
     nama_paket: teks_(p.nama_paket, 'Nama paket', 3, 100),
     tipe: pilih_(p.tipe, ['guest', 'member'], 'Tipe'),
-    harga: bulat_(p.harga, 'Harga', 1, 100000000),
+    harga: bulat_(p.harga, 'Harga', p.tipe === 'guest' ? 0 : 1, 100000000), // 0 = bayar ikhlas
     jumlah_kuota: bulat_(p.jumlah_kuota, 'Jumlah kuota', 1, 1000),
     durasi_menit: bulat_(p.durasi_menit, 'Durasi', 1, 600),
     passing_twk: bulat_(p.passing_twk, 'Passing TWK', 0, 1000),

@@ -31,6 +31,19 @@ test('harga dibaca dari sheet, bukan dari browser', () => {
   assert.equal(JSON.parse(f.o.payload).transaction_details.gross_amount, 15000);
   assert.equal(w.baris('Transactions')[0].amount, 15000);
 });
+test('kuis harga 0 langsung terbuka tanpa Midtrans; harga kosong dan paket member tidak bisa gratis', () => {
+  const w = siap(), [p, m] = w.post({ action: 'adminPaket', token: w.admin }).data;
+  const simpan = paket => w.post({ action: 'adminSimpanPaket', token: w.admin, paket });
+  assert.equal(kode(simpan({ ...m, harga: 0 })), 'INPUT'); assert.equal(kode(simpan({ ...p, harga: '' })), 'INPUT');
+  assert.equal(tamu(w, { harga: 0 }).data.access_token, undefined); // harga dari browser diabaikan
+  const n = w.fetches.length;
+  assert.ok(simpan({ ...p, harga: '0' }).ok);
+  const { access_token } = tamu(w).data;
+  assert.equal(w.fetches.length, n);
+  assert.equal(w.post({ action: 'muatUjian', access_token }).data.soal.length, 3);
+  const h = w.sheets.Packages.d; h[1][h[0].indexOf('harga')] = '';
+  assert.equal(kode(tamu(w)), 'HARGA');
+});
 test('mode production memakai host production', () => {
   const w = siap(); w.props.MIDTRANS_IS_PRODUCTION = 'true'; tamu(w);
   assert.match(w.fetches[0].url, /^https:\/\/app\.midtrans\.com\//);

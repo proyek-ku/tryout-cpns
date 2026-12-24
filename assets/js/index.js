@@ -26,6 +26,7 @@ function gambarContoh(pilih) {
 const rincian = p => `${p.jumlah_soal} soal, ${p.durasi_menit} menit`;
 // UJIAN_SIAP false menahan penjualan selama halaman ujian belum jadi.
 const siap = p => p.jumlah_soal > 0 && window.KONFIG.UJIAN_SIAP !== false;
+const ikhlas = p => p.harga === 0;
 
 function baris(judul, ket, harga, tombol) {
   return el('div', { class: 'baris' }, el('div', {}, el('h3', {}, judul), el('p', {}, ket)), el('span', { class: 'harga' }, harga), tombol);
@@ -35,8 +36,8 @@ function isi(id, daftar, kosong) {
 }
 function gambarPaket() {
   const adaSoal = paket.some(siap);
-  isi('daftarKuis', paket.filter(p => p.tipe === 'guest').map(p => baris(p.nama_paket, siap(p) ? rincian(p) : 'Soal sedang disiapkan', rupiah(p.harga),
-    el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Beli kuis' : 'Segera hadir'))), 'Belum ada kuis yang dibuka.');
+  isi('daftarKuis', paket.filter(p => p.tipe === 'guest').map(p => baris(p.nama_paket, siap(p) ? rincian(p) + (ikhlas(p) ? ', bayar seikhlasnya setelah selesai' : '') : 'Soal sedang disiapkan', ikhlas(p) ? 'Gratis' : rupiah(p.harga),
+    el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, !siap(p) ? 'Segera hadir' : ikhlas(p) ? 'Coba gratis' : 'Beli kuis'))), 'Belum ada kuis yang dibuka.');
   isi('daftarPaket', paket.filter(p => p.tipe === 'member').map(p => baris(p.nama_paket, `${p.jumlah_kuota} kali tryout, ${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout`, rupiah(p.harga),
     el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'))), 'Belum ada paket yang dibuka.');
   if (profil) isi('daftarMulai', paket.filter(siap).map(p => baris(p.nama_paket, rincian(p), '',
@@ -217,7 +218,7 @@ $('btnMulai').onclick = e => jalankan($('modalMulai'), e.currentTarget, 'Menyiap
 function bukaTamu(p) {
   paketDipilih = p;
   $('judulTamu').textContent = p.nama_paket;
-  $('formTamu').querySelector('[type=submit]').textContent = 'Bayar ' + rupiah(p.harga);
+  $('formTamu').querySelector('[type=submit]').textContent = ikhlas(p) ? 'Buka kuis gratis' : 'Bayar ' + rupiah(p.harga);
   pesanSalah($('formTamu'), '');
   modal('modalTamu').show();
 }
@@ -226,6 +227,10 @@ $('formTamu').onsubmit = e => {
   const f = e.currentTarget, p = paketDipilih;
   jalankan(f, f.querySelector('[type=submit]'), 'Menyiapkan pembayaran...', async () => {
     const trx = await API.panggil('checkoutGuest', { package_id: p.package_id, nama: $('tamuNama').value, no_wa: $('tamuWa').value, email: $('tamuEmail').value });
+    if (trx.access_token) {
+      Simpan.tulis('siap', { access_token: trx.access_token, nama_paket: p.nama_paket, ikhlas: true });
+      return bukaUjian(trx.access_token);
+    }
     catatPesanan(trx, p);
     modal('modalTamu').hide();
     await bayar();

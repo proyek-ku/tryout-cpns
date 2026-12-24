@@ -84,7 +84,7 @@
       <div class="col-12"><label class="form-label" for="pNama">Nama paket</label><input class="form-control" id="pNama" name="nama_paket" maxlength="100"></div>
       <div class="col-6"><label class="form-label" for="pTipe">Jenis</label><select class="form-select" id="pTipe" name="tipe"><option value="guest">Kuis satuan (tamu)</option><option value="member">Paket kuota (member)</option></select></div>
       <div class="col-6"><label class="form-label" for="pStatus">Status</label><select class="form-select" id="pStatus" name="status"><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option></select></div>
-      <div class="col-6"><label class="form-label" for="pHarga">Harga (Rp)</label><input class="form-control" id="pHarga" name="harga" type="number" min="1" inputmode="numeric"></div>
+      <div class="col-6"><label class="form-label" for="pHarga">Harga (Rp)</label><input class="form-control" id="pHarga" name="harga" type="number" min="0" inputmode="numeric" aria-describedby="ketHarga"><div class="form-text" id="ketHarga">Isi 0 untuk kuis tamu bayar ikhlas.</div></div>
       <div class="col-6"><label class="form-label" for="pKuota">Jumlah kuota</label><input class="form-control" id="pKuota" name="jumlah_kuota" type="number" min="1" inputmode="numeric"></div>
       <div class="col-12"><label class="form-label" for="pDurasi">Durasi ujian (menit)</label><input class="form-control" id="pDurasi" name="durasi_menit" type="number" min="1" inputmode="numeric"></div>
       <div class="col-4"><label class="form-label" for="pTwk">Passing TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>

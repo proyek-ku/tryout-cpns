@@ -26,7 +26,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
 2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
-4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu berharga 0 (bayar ikhlas) langsung `paid` karena tidak ada tagihan. QRIS dukungan di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
 6. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
 

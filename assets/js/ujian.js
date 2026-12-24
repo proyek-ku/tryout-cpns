@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const token = location.hash.slice(1);
 const KUNCI = 'ujian.' + token;
+const QRIS = 'assets/img/qris.png';
 const BATAS_TUNGGU = 60000; // permintaan yang menggantung dianggap gagal jaringan
 const JEDA_ULANG = [3, 5, 10, 15]; // detik
 
@@ -203,10 +204,12 @@ function tampilHasil(h) {
   clearInterval(detak);
   mengirim = true;
   const member = Boolean(simpanan?.member);
+  const siap = Simpan.baca('siap'), punyaIni = siap?.access_token === token;
+  const ikhlas = Boolean(simpanan?.ikhlas || (punyaIni && siap.ikhlas));
   // Jawaban dihapus. Penanda ini membuat refresh langsung menampilkan hasil, bukan petunjuk.
-  simpanan = { member, selesai: true };
+  simpanan = { member, ikhlas, selesai: true };
   Simpan.tulis(KUNCI, simpanan);
-  if (Simpan.baca('siap')?.access_token === token) Simpan.hapus('siap');
+  if (punyaIni) Simpan.hapus('siap');
 
   const barisSkor = (nama, nilai, kelas) => el('tr', { class: kelas }, el('th', { scope: 'row' }, nama), el('td', {}, nilai));
   pesan('Hasil ujian', [
@@ -215,8 +218,19 @@ function tampilHasil(h) {
     el('table', { class: 'table hasil-skor' }, el('caption', { class: 'visually-hidden' }, 'Skor per kategori'), el('tbody', {},
       barisSkor('TWK', h.skor_twk), barisSkor('TIU', h.skor_tiu), barisSkor('TKP', h.skor_tkp), barisSkor('Total', h.total_skor, 'total'))),
     member ? 'Pembahasan setiap soal ada di riwayat skor pada dashboard kamu.'
-      : 'Simpan link ujian ini kalau mau melihat skormu lagi. Member bisa membaca pembahasan setiap soal dan melihat riwayat skor.'
+      : 'Simpan link ujian ini kalau mau melihat skormu lagi. Member bisa membaca pembahasan setiap soal dan melihat riwayat skor.',
+    ...(ikhlas ? [dukungan()] : [])
   ], ...(member ? [tautan('Buka dashboard', './')] : [tautan('Lihat paket member', './#paket'), tombol('Salin link ujian', salinLink, 'btn-garis')]));
+}
+/** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau gambarnya belum ada. */
+function dukungan() {
+  const kotak = el('section', { class: 'dukungan', hidden: true, 'aria-labelledby': 'judulDukungan' },
+    el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),
+    el('p', {}, 'Kuis ini gratis. Kalau terasa bermanfaat, dukunganmu dipakai untuk membuat soal baru. Berapa pun boleh, tidak membayar juga tidak apa-apa.'),
+    el('img', { src: QRIS, alt: 'Kode QRIS untuk dukungan', onload: () => { kotak.hidden = false; } }),
+    el('p', {}, 'Buka lewat HP? Unduh gambarnya, lalu pilih dari galeri di aplikasi bank atau e-wallet kamu.'),
+    el('a', { class: 'btn btn-garis', href: QRIS, download: 'qris-tryout-cpns.png' }, 'Unduh QRIS'));
+  return kotak;
 }
 async function salinLink(e) {
   const t = e.currentTarget;
