@@ -8,7 +8,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 
 - Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
 - Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
-- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions`.
+- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings`.
 - Pembayaran: Midtrans Snap, masih **Sandbox**.
 
 `README.md` berisi struktur file dan cara pasang backend.

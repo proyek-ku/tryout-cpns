@@ -35,6 +35,7 @@
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tImport" data-muat="import" type="button" role="tab">Import soal</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tTransaksi" data-muat="transaksi" type="button" role="tab">Transaksi</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tHasil" data-muat="hasil" type="button" role="tab">Nilai peserta</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tQris" data-muat="qris" type="button" role="tab">QRIS</button></li>
     </ul>
     <p id="kabar" class="kabar" role="status" hidden></p>
     <div class="tab-content">
@@ -72,6 +73,16 @@
       <section class="tab-pane" id="tHasil" role="tabpanel">
         <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Nilai peserta</h1><button class="btn btn-garis" type="button" data-segarkan="hasil">Muat ulang</button></div>
         <div id="isiHasil"></div>
+      </section>
+      <section class="tab-pane" id="tQris" role="tabpanel">
+        <h1 class="h3">QRIS bayar ikhlas</h1>
+        <p>Tampil di layar hasil kuis tamu yang harganya 0. Uangnya langsung masuk ke akun QRIS kamu, tidak lewat Midtrans dan tidak tercatat di tab Transaksi.</p>
+        <form id="formQris" class="mb-4" novalidate>
+          <label class="form-label" for="qBerkas">Gambar QRIS (JPG atau PNG)</label>
+          <div class="d-flex flex-wrap gap-2"><input class="form-control w-auto mw-100" id="qBerkas" type="file" accept="image/*"><button class="btn btn-utama" type="submit">Simpan QRIS</button></div>
+          <p class="salah" role="alert" hidden></p>
+        </form>
+        <div id="isiQris"></div>
       </section>
     </div>
   </div>

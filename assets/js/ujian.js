@@ -1,7 +1,6 @@
 const $ = id => document.getElementById(id);
 const token = location.hash.slice(1);
 const KUNCI = 'ujian.' + token;
-const QRIS = 'assets/img/qris.png';
 const BATAS_TUNGGU = 60000; // permintaan yang menggantung dianggap gagal jaringan
 const JEDA_ULANG = [3, 5, 10, 15]; // detik
 
@@ -222,14 +221,19 @@ function tampilHasil(h) {
     ...(ikhlas ? [dukungan()] : [])
   ], ...(member ? [tautan('Buka dashboard', './')] : [tautan('Lihat paket member', './#paket'), tombol('Salin link ujian', salinLink, 'btn-garis')]));
 }
-/** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau gambarnya belum ada. */
+/** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau QRIS belum dipasang admin. */
 function dukungan() {
-  const kotak = el('section', { class: 'dukungan', hidden: true, 'aria-labelledby': 'judulDukungan' },
-    el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),
-    el('p', {}, 'Kuis ini gratis. Kalau terasa bermanfaat, dukunganmu dipakai untuk membuat soal baru. Berapa pun boleh, tidak membayar juga tidak apa-apa.'),
-    el('img', { src: QRIS, alt: 'Kode QRIS untuk dukungan', onload: () => { kotak.hidden = false; } }),
-    el('p', {}, 'Buka lewat HP? Unduh gambarnya, lalu pilih dari galeri di aplikasi bank atau e-wallet kamu.'),
-    el('a', { class: 'btn btn-garis', href: QRIS, download: 'qris-tryout-cpns.png' }, 'Unduh QRIS'));
+  const kotak = el('section', { class: 'dukungan', hidden: true, 'aria-labelledby': 'judulDukungan' });
+  API.panggil('qris').then(({ gambar }) => {
+    if (!gambar) return;
+    kotak.append(
+      el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),
+      el('p', {}, 'Kuis ini gratis. Kalau terasa bermanfaat, dukunganmu dipakai untuk membuat soal baru. Berapa pun boleh, tidak membayar juga tidak apa-apa.'),
+      el('img', { class: 'gambar-qris', src: gambar, alt: 'Kode QRIS untuk dukungan' }),
+      el('p', {}, 'Buka lewat HP? Unduh gambarnya, lalu pilih dari galeri di aplikasi bank atau e-wallet kamu.'),
+      el('a', { class: 'btn btn-garis', href: gambar, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
+    kotak.hidden = false;
+  }).catch(() => { /* skor tetap tampil tanpa bagian dukungan */ });
   return kotak;
 }
 async function salinLink(e) {

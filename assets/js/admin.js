@@ -68,6 +68,11 @@ const tautan = (label, aksi) => el('button', { type: 'button', class: 'btn btn-l
 const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket || id;
 
 const MUAT = {
+  qris: () => isi('isiQris', async () => {
+    const { gambar } = await API.panggil('qris');
+    return gambar ? el('div', {}, el('p', {}, 'Yang tampil sekarang. Coba pindai dengan HP untuk memastikan nama dan QR-nya terbaca.'), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS yang tampil ke peserta' }))
+      : el('p', { class: 'kosong' }, 'Belum ada QRIS. Bagian bayar ikhlas tersembunyi sampai gambarnya dipasang.');
+  }),
   paket: () => isi('isiPaket', async () => {
     paket = await admin('adminPaket');
     isiPilihan();
@@ -259,6 +264,37 @@ $('btnImport').onclick = async e => {
     $('salahImport').textContent = err.message;
     $('salahImport').hidden = false;
   }
+};
+
+// ---------- QRIS ----------
+/** Mengecilkan gambar sampai muat di satu sel Google Sheets. */
+async function kecilkan(berkas) {
+  let g;
+  try { g = await createImageBitmap(berkas); } catch { throw new Error('Gambar tidak bisa dibaca. Pakai JPG atau PNG.'); }
+  const kanvas = el('canvas'), c = kanvas.getContext('2d');
+  for (const lebar of [900, 750, 600, 500, 400]) {
+    const skala = Math.min(1, lebar / g.width);
+    kanvas.width = Math.round(g.width * skala);
+    kanvas.height = Math.round(g.height * skala);
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, kanvas.width, kanvas.height);
+    c.drawImage(g, 0, 0, kanvas.width, kanvas.height);
+    const hasil = kanvas.toDataURL('image/jpeg', 0.75);
+    if (hasil.length <= 49000) return hasil;
+  }
+  throw new Error('Gambar terlalu rumit. Potong dulu sampai hanya bagian QRIS-nya.');
+}
+$('formQris').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('button'), 'Menyimpan...', async () => {
+    const berkas = $('qBerkas').files[0];
+    if (!berkas) throw new Error('Pilih gambar QRIS dulu.');
+    await admin('adminSimpanQris', { gambar: await kecilkan(berkas) });
+    f.reset();
+    kabar('QRIS tersimpan.');
+    MUAT.qris();
+  });
 };
 
 // ---------- transaksi ----------

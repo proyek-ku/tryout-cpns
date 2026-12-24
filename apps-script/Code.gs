@@ -33,7 +33,8 @@ var SKEMA = {
   Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at'],
   Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai'],
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
-  Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status']
+  Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
+  Settings: ['kunci', 'nilai']
 };
 
 var KATEGORI = ['TWK', 'TIU', 'TKP'];
@@ -88,6 +89,7 @@ function isiPaketContoh() {
 
 var AKSI_PUBLIK = {
   daftarPaket: daftarPaket_,
+  qris: qris_,
   registrasi: registrasi_,
   login: login_,
   adminLogin: adminLogin_,
@@ -114,7 +116,8 @@ var AKSI_ADMIN = {
   adminSoal: adminSoal_,
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
-  adminHapusSoal: adminHapusSoal_
+  adminHapusSoal: adminHapusSoal_,
+  adminSimpanQris: adminSimpanQris_
 };
 
 function doGet(e) {
@@ -601,6 +604,24 @@ function adminSimpanPaket_(b) {
     data.package_id = 'PKT-' + acak_(8);
     t.tambah([data]);
     return { package_id: data.package_id };
+  });
+}
+
+/** Gambar QRIS dukungan untuk kuis bayar ikhlas, sebagai data URL. Kosong kalau belum dipasang. */
+function qris_() {
+  var ada = bukaDatabase_().getSheetByName('Settings') && tabel_('Settings').cari('kunci', 'qris');
+  return { gambar: ada ? ada.nilai : '' };
+}
+
+function adminSimpanQris_(b) {
+  var gambar = String(b.gambar || '');
+  // Satu sel Google Sheets memuat paling banyak 50.000 karakter.
+  if (gambar.length > 49000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(gambar)) gagal_('INPUT', 'Gambar QRIS tidak valid atau terlalu besar.');
+  return denganKunci_(function () {
+    setupDatabase(); // membuat tab Settings kalau belum ada
+    var t = tabel_('Settings'), lama = t.cari('kunci', 'qris');
+    if (lama) t.ubah(lama, { nilai: gambar }); else t.tambah([{ kunci: 'qris', nilai: gambar }]);
+    return { tersimpan: true };
   });
 }
 

@@ -44,6 +44,15 @@ test('kuis harga 0 langsung terbuka tanpa Midtrans; harga kosong dan paket membe
   const h = w.sheets.Packages.d; h[1][h[0].indexOf('harga')] = '';
   assert.equal(kode(tamu(w)), 'HARGA');
 });
+test('QRIS: hanya admin yang menyimpan, tab dibuat otomatis, gambar tidak valid ditolak', () => {
+  const w = siap(), gambar = 'data:image/jpeg;base64,/9j/4A+b==', simpan = (g, token = w.admin) => w.post({ action: 'adminSimpanQris', token, gambar: g });
+  delete w.sheets.Settings; // database lama belum punya tab ini
+  assert.equal(w.post({ action: 'qris' }).data.gambar, '');
+  assert.equal(kode(simpan(gambar, member(w))), 'LOGIN');
+  for (const g of ['', 'https://x.id/a.jpg', 'data:image/svg+xml;base64,AAAA', gambar + '"', 'data:image/jpeg;base64,' + 'A'.repeat(49000)]) assert.equal(kode(simpan(g)), 'INPUT');
+  assert.ok(simpan('data:image/jpeg;base64,AAAA').ok); assert.ok(simpan(gambar).ok);
+  assert.equal(w.post({ action: 'qris' }).data.gambar, gambar); assert.equal(w.baris('Settings').length, 1);
+});
 test('mode production memakai host production', () => {
   const w = siap(); w.props.MIDTRANS_IS_PRODUCTION = 'true'; tamu(w);
   assert.match(w.fetches[0].url, /^https:\/\/app\.midtrans\.com\//);

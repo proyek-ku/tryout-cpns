@@ -133,7 +133,7 @@ a.btn { display: inline-flex; align-items: center; }
 .hasil-skor td { text-align: right; font-variant-numeric: tabular-nums; }
 .hasil-skor .total > * { font-size: 1.35rem; font-weight: 700; }
 .dukungan { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--garis); }
-.dukungan img { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 0 1rem; }
+.gambar-qris { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 0 1rem; }
 .link-ujian { overflow-wrap: anywhere; }
 
 @media (min-width: 992px) {
