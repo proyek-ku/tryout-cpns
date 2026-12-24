@@ -7,6 +7,7 @@ Frontend statis di GitHub Pages, backend Google Apps Script, database Google She
 ```
 tryout-cpns/
 ├── index.html              landing: kuis gratis, paket member, login, dashboard member
+├── materi.html             materi dan rumus cepat SKD, bisa dibaca tanpa akun
 ├── ujian.html              antarmuka CAT, spesifikasi di docs/ujian.md
 ├── admin.html              panel admin + import soal massal
 ├── manifest.webmanifest    supaya bisa dipasang ke layar utama Android

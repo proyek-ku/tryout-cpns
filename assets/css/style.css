@@ -95,6 +95,30 @@ button.pilihan:hover { background: var(--kabut); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
+/* materi */
+.materi { padding-top: 2rem; padding-bottom: 3rem; max-width: 56rem; }
+.materi h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); }
+.materi-nav { position: sticky; top: 0; z-index: 10; background: var(--biru); }
+.materi-nav ul { display: flex; overflow-x: auto; list-style: none; margin-bottom: 0; padding-block: 0; }
+.materi-nav a { display: flex; align-items: center; min-height: 48px; padding: 0 .85rem; color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.materi-nav a:hover { background: var(--biru-tua); }
+.materi-nav a:focus-visible { outline-offset: -3px; }
+.materi-bab { padding: 1.5rem 0 1rem; border-top: 2px solid var(--tinta); margin-top: 1.5rem; }
+.materi-bab, .materi-bab h3 { scroll-margin-top: 4rem; }
+.materi-bab h3 { font-size: 1.25rem; margin: 1.75rem 0 .75rem; }
+.materi-bab li { margin-bottom: .4rem; }
+.materi-bab .table { --bs-table-color: var(--tinta); font-size: 1rem; }
+.materi-bab .table:has(th:nth-child(5)) { min-width: 34rem; }
+.materi-bab .table th { background: var(--kabut); }
+.materi-bab .table td { font-variant-numeric: tabular-nums; }
+.rumus { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; padding: .9rem 1rem; margin-bottom: 1rem; background: var(--kabut); border-radius: 4px; font-size: 1.1rem; }
+.rumus p { margin: 0; }
+.pecahan { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1.35; }
+.pecahan > :first-child { border-bottom: 2px solid currentColor; padding: 0 .3rem; }
+.pecahan > :last-child { padding: 0 .3rem; }
+.atas-garis { text-decoration: overline; }
+.materi-ajak { margin-top: 2rem; padding: 1.5rem; background: var(--kabut); border-radius: 6px; }
+
 /* admin */
 .tabel-skor th { white-space: nowrap; }
 .atas .btn { white-space: nowrap; padding-inline: .65rem; }

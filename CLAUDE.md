@@ -25,6 +25,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 
 - [x] Backend online, webhook Midtrans terpasang
 - [x] `index.html`: landing, kuis gratis, paket member, login, dashboard member
+- [x] `materi.html`: materi dan rumus cepat SKD dari dokumen Andre, publik, tanpa JavaScript khusus
 - [x] `admin.html`: paket, soal, import massal, transaksi, nilai
 - [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
 - [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
@@ -45,7 +46,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 - Balasan webhook memakai `HtmlService`. `ContentService` membalas 302, yang oleh Midtrans dianggap gagal.
 - Fetch ke Apps Script harus `Content-Type: text/plain`. Header lain memicu preflight yang tidak bisa dijawab.
 - Mengubah `Code.gs` di repo **tidak** mengubah backend. Andre harus menempelnya ke Apps Script, lalu Deploy > Manage deployments > Edit > New version supaya URL tetap. Beri tahu dia setiap kali ini perlu.
-- File di `assets/` dipanggil dengan `?v=N`. Naikkan N di ketiga HTML dan di `ikon()` (`api.js`) setiap kali JS, CSS, atau SVG berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
+- File di `assets/` dipanggil dengan `?v=N`. Naikkan N di keempat HTML dan di `ikon()` (`api.js`) setiap kali JS, CSS, atau SVG berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
 - Cabang `guest` di `terapkanStatus_` dan `pantau()` (`index.js`) dipertahankan untuk order kuis tamu berbayar dari versi lama. `mulaiUjianMember_` juga mencari sesi berjalan sebelum memeriksa tipe, demi sesi lama.
 - Tautan internal ditulis `./`, `ujian`, dan `admin`, tanpa `.html`. `api.js` merapikan alamat lama berakhiran `.html` dan tetap membawa token setelah `#`.
 - Komentar di dalam SVG tidak boleh memuat dua tanda hubung berurutan. Berkasnya jadi tidak sah dan semua ikon hilang tanpa pesan error.

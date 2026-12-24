@@ -1,15 +1,15 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path');
 const server = require('./server');
 const akar = path.join(__dirname, '..'), baca = f => fs.readFileSync(path.join(akar, f), 'utf8');
-const HALAMAN = ['index.html', 'ujian.html', 'admin.html'];
-const PESERTA = ['index.html', 'ujian.html', 'assets/js/index.js', 'assets/js/ujian.js', 'assets/js/api.js'];
+const HALAMAN = ['index.html', 'ujian.html', 'admin.html', 'materi.html'];
+const PESERTA = ['index.html', 'ujian.html', 'materi.html', 'assets/js/index.js', 'assets/js/ujian.js', 'assets/js/api.js'];
 let url;
 test.before(() => new Promise(ok => server.listen(0, () => { url = 'http://localhost:' + server.address().port; ok(); })));
 test.after(() => { server.closeAllConnections(); server.close(); });
 const buka = async p => { const r = await fetch(url + p); return { status: r.status, jenis: r.headers.get('content-type'), isi: await r.text() }; };
 
 test('alamat tanpa ekstensi membuka halaman yang sama dengan .html', async () => {
-  for (const [pendek, lama] of [['/', '/index.html'], ['/ujian', '/ujian.html'], ['/admin', '/admin.html']]) {
+  for (const [pendek, lama] of [['/', '/index.html'], ['/ujian', '/ujian.html'], ['/admin', '/admin.html'], ['/materi', '/materi.html']]) {
     const a = await buka(pendek), b = await buka(lama);
     assert.equal(a.status, 200); assert.equal(a.jenis, 'text/html'); assert.equal(a.isi, b.isi);
   }
@@ -17,7 +17,7 @@ test('alamat tanpa ekstensi membuka halaman yang sama dengan .html', async () =>
 });
 test('tautan internal tidak memakai .html', () => {
   for (const f of [...PESERTA, 'admin.html', 'assets/js/admin.js', 'manifest.webmanifest']) {
-    assert.doesNotMatch(baca(f), /["'`](\.?\/)?(index|ujian|admin)\.html/, f);
+    assert.doesNotMatch(baca(f), /["'`](\.?\/)?(index|ujian|admin|materi)\.html/, f);
   }
 });
 test('sapaan peserta selalu Anda', () => {
@@ -53,4 +53,9 @@ test('ikon yang dipanggil halaman ada di ikon.svg, dan tidak ada service worker'
   const semua = [...HALAMAN, 'assets/js/index.js', 'assets/js/ujian.js', 'assets/js/api.js'].map(baca).join('\n');
   for (const m of semua.matchAll(/ikon\.svg\?v=\d+#([\w-]+)|ikon\('([\w-]+)'\)/g)) assert.ok(ada.has(m[1] || m[2]), m[0]);
   assert.doesNotMatch(semua, /serviceWorker|innerHTML/);
+});
+test('daftar isi materi menuju bab yang ada', () => {
+  const s = baca('materi.html'), menu = [...s.matchAll(/<li><a href="#([\w-]+)"/g)].map(m => m[1]);
+  assert.equal(menu.length, 7);
+  for (const id of menu) assert.ok(s.includes(`<section id="${id}"`), id);
 });
