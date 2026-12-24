@@ -18,7 +18,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - [x] Backend online, webhook Midtrans terpasang
 - [x] `index.html`: landing, checkout tamu, login, dashboard member
 - [x] `admin.html`: paket, soal, import massal, transaksi, nilai
-- [ ] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. Setelah jadi, ubah `UJIAN_SIAP` ke `true` di `assets/js/config.js`; selama `false`, tombol beli terkunci.
+- [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
 - [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 
 ## Aturan yang tidak boleh dilanggar

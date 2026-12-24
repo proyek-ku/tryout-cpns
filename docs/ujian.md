@@ -9,6 +9,7 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
   - `{ selesai: false, nama, nama_paket, waktu_batas, waktu_server, soal: [{ question_id, kategori, pertanyaan, gambar_url, opsi: {A..E} }] }`
   - `{ selesai: true, hasil }`, langsung tampilkan hasil
 - Timer tamu mulai saat `muatUjian` pertama kali dipanggil. Jadi sebelum memanggilnya, tampilkan halaman petunjuk dengan tombol "Mulai ujian". Kalau sudah ada jawaban tersimpan untuk token itu, langsung lanjutkan.
+- Timer member sudah berjalan sejak dashboard, jadi member melewati petunjuk. `index.js` menandainya dengan `Simpan.tulis('ujian.<token>', { member: true })`.
 
 ## Layar
 
@@ -21,7 +22,8 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 - Hitung sisa waktu dengan `waktu_batas - (Date.now() + selisih)`, selisih = `waktu_server - Date.now()` saat data diterima. Jam laptop peserta bisa salah.
 - Jawaban dan tanda ragu disimpan ke localStorage setiap berubah, dengan kunci per token (`Simpan.tulis`).
-- Waktu habis: kirim otomatis. Server masih menerima 15 menit setelah batas.
+- Waktu habis: kirim otomatis. Server masih menerima 15 menit setelah batas; sesudah itu (kode `WAKTU`) berhenti mencoba dan jawaban tetap disimpan.
+- Dibuka setelah waktu habis di browser tanpa jawaban: jangan kirim otomatis, karena jawabannya mungkin ada di perangkat lain.
 
 ## Selesai
 

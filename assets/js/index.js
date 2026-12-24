@@ -208,6 +208,8 @@ $('btnMulai').onclick = e => jalankan($('modalMulai'), e.currentTarget, 'Menyiap
   const p = paketDipilih;
   const r = await API.panggil('mulaiUjianMember', denganToken({ package_id: p.package_id }));
   if (!r.lanjutan) Simpan.tulis('berjalan', { ...Simpan.baca('berjalan', {}), [p.package_id]: Date.now() + p.durasi_menit * 60000 });
+  // Timer member sudah berjalan, jadi ujian.html melewati halaman petunjuk.
+  Simpan.tulis('ujian.' + r.access_token, { ...Simpan.baca('ujian.' + r.access_token, {}), member: true });
   bukaUjian(r.access_token);
 });
 
