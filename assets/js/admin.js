@@ -1,0 +1,278 @@
+const $ = id => document.getElementById(id);
+const modal = id => bootstrap.Modal.getOrCreateInstance($(id));
+const HURUF = ['A', 'B', 'C', 'D', 'E'];
+const KUNCI_TOKEN = 'tryout.admin'; // sessionStorage: hilang saat tab ditutup
+let paket = [], soal = [], sedangUbah = null, hasilParse = [];
+
+const token = () => { try { return sessionStorage.getItem(KUNCI_TOKEN); } catch { return null; } };
+async function admin(aksi, data) {
+  try {
+    return await API.panggil(aksi, { ...data, token: token() });
+  } catch (e) {
+    if (e.kode === 'LOGIN') keluar(e.message);
+    throw e;
+  }
+}
+function pesanSalah(wadah, teks) {
+  const p = wadah.querySelector('.salah');
+  p.textContent = teks || '';
+  p.hidden = !teks;
+}
+async function jalankan(wadah, tombol, tunggu, aksi) {
+  const semula = tombol.textContent;
+  pesanSalah(wadah, '');
+  tombol.disabled = true;
+  tombol.textContent = tunggu;
+  try { await aksi(); } catch (e) { pesanSalah(wadah, e.message); }
+  tombol.disabled = false;
+  tombol.textContent = semula;
+}
+function kabar(teks) { $('kabar').textContent = teks || ''; $('kabar').hidden = !teks; }
+
+// ---------- masuk / keluar ----------
+$('formMasuk').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('button'), 'Memeriksa...', async () => {
+    const r = await API.panggil('adminLogin', { username: $('mUser').value.trim(), password: $('mSandi').value });
+    sessionStorage.setItem(KUNCI_TOKEN, r.token);
+    f.reset();
+    tampil(true);
+  });
+};
+$('btnKeluar').onclick = () => keluar();
+function keluar(pesan) {
+  try { sessionStorage.removeItem(KUNCI_TOKEN); } catch { /* mode privat */ }
+  document.querySelectorAll('.modal.show').forEach(m => bootstrap.Modal.getInstance(m).hide());
+  tampil(false);
+  pesanSalah($('formMasuk'), pesan);
+}
+function tampil(masuk) {
+  $('formMasuk').hidden = masuk;
+  $('panel').hidden = $('btnKeluar').hidden = !masuk;
+  if (masuk) MUAT.paket();
+}
+
+// ---------- tab ----------
+function tabel(kepala, baris, kosong) {
+  if (!baris.length) return el('p', { class: 'kosong' }, kosong);
+  return el('div', { class: 'table-responsive' }, el('table', { class: 'table tabel-skor' },
+    el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
+    el('tbody', {}, ...baris.map(b => el('tr', {}, ...b.map(s => s instanceof HTMLTableCellElement ? s : el('td', {}, s instanceof Node ? s : String(s))))))));
+}
+async function isi(id, ambil) {
+  $(id).replaceChildren(el('p', { class: 'kosong' }, 'Memuat...'));
+  try { $(id).replaceChildren(await ambil()); } catch (e) { $(id).replaceChildren(el('p', { class: 'kosong' }, e.message)); }
+}
+const tautan = (label, aksi) => el('button', { type: 'button', class: 'btn btn-link p-0 me-3', onclick: aksi }, label);
+const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket || id;
+
+const MUAT = {
+  paket: () => isi('isiPaket', async () => {
+    paket = await admin('adminPaket');
+    isiPilihan();
+    return tabel(['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'Passing TWK / TIU / TKP', 'Status', ''], paket.map(p => [
+      p.nama_paket, p.tipe === 'guest' ? 'Kuis satuan' : 'Paket member', rupiah(p.harga), p.jumlah_kuota, p.durasi_menit + ' menit',
+      `${p.passing_twk} / ${p.passing_tiu} / ${p.passing_tkp}`, p.status === 'aktif' ? 'Aktif' : 'Nonaktif', tautan('Ubah', () => bukaPaket(p))
+    ]), 'Belum ada paket. Tambahkan paket pertama.');
+  }),
+  soal: () => isi('isiSoal', async () => {
+    const id = $('soalPaket').value;
+    $('jumlahSoal').textContent = '';
+    if (!id) return el('p', { class: 'kosong' }, 'Buat paket jenis kuis satuan dulu.');
+    soal = await admin('adminSoal', { package_id: id });
+    const n = k => soal.filter(q => q.kategori === k).length;
+    $('jumlahSoal').textContent = `${soal.length} soal: TWK ${n('TWK')}, TIU ${n('TIU')}, TKP ${n('TKP')}. Susunan SKD resmi: 30, 35, 45.`;
+    return tabel(['No', 'Kategori', 'Pertanyaan', 'Kunci', ''], soal.map((q, i) => [
+      i + 1, q.kategori, el('span', { class: 'potong' }, q.pertanyaan),
+      q.kategori === 'TKP' ? 'Bobot ' + HURUF.map(h => q['poin_' + h.toLowerCase()]).join('-') : HURUF.find(h => q['poin_' + h.toLowerCase()] === 5) || '-',
+      el('span', { class: 'text-nowrap' }, tautan('Ubah', () => bukaSoal(q)), tautan('Hapus', () => bukaHapus(q)))
+    ]), 'Kuis ini belum punya soal. Pakai Import soal untuk memasukkan banyak sekaligus.');
+  }),
+  import: () => pratinjau(),
+  transaksi: () => isi('isiTransaksi', async () => tabel(['Waktu', 'Pembeli', 'Paket', 'Jumlah', 'Status', ''], (await admin('adminTransaksi')).map(t => [
+    tanggal(t.created_at), el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email)), namaPaket(t.package_id), rupiah(t.amount),
+    el('td', { class: t.status === 'paid' ? 'lulus' : '' }, { paid: 'Lunas', pending: 'Menunggu', expire: 'Kedaluwarsa' }[t.status] || t.status),
+    t.status !== 'paid' ? tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token ? tautan('Salin link ujian', e => salinLink(t, e.currentTarget)) : ''
+  ]), 'Belum ada transaksi.')),
+  hasil: () => isi('isiHasil', async () => tabel(['Selesai', 'Nama', 'Kuis', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil'], (await admin('adminHasil')).map(r => [
+    tanggal(r.waktu_selesai), r.nama, r.nama_paket, r.skor_twk, r.skor_tiu, r.skor_tkp, r.total_skor,
+    el('td', { class: r.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, r.status_lulus)
+  ]), 'Belum ada peserta yang menyelesaikan ujian.'))
+};
+document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); }));
+document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
+
+// ---------- paket ----------
+const BAWAAN = { nama_paket: '', tipe: 'guest', harga: 15000, jumlah_kuota: 1, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'nonaktif' };
+$('btnPaketBaru').onclick = () => bukaPaket(null);
+function bukaPaket(p) {
+  sedangUbah = p;
+  $('judulPaket').textContent = p ? 'Ubah paket' : 'Tambah paket';
+  for (const [k, v] of Object.entries(BAWAAN)) $('formPaket').elements[k].value = p ? p[k] : v;
+  pesanSalah($('formPaket'), '');
+  modal('modalPaket').show();
+}
+$('formPaket').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    const d = Object.fromEntries(Object.keys(BAWAAN).map(k => [k, f.elements[k].value]));
+    if (sedangUbah) d.package_id = sedangUbah.package_id;
+    await admin('adminSimpanPaket', { paket: d });
+    modal('modalPaket').hide();
+    kabar(`Paket ${d.nama_paket} tersimpan.`);
+    MUAT.paket();
+  });
+};
+/** Soal dimasukkan ke kuis satuan. Member memakai kuotanya untuk kuis yang sama. */
+function isiPilihan() {
+  document.querySelectorAll('.pilih-paket').forEach(s => {
+    const lama = s.value;
+    s.replaceChildren(...paket.filter(p => p.tipe === 'guest').map(p => el('option', { value: p.package_id }, p.nama_paket)));
+    if ([...s.options].some(o => o.value === lama)) s.value = lama;
+  });
+}
+
+// ---------- soal satuan ----------
+$('soalPaket').onchange = () => MUAT.soal();
+$('btnSoalBaru').onclick = () => bukaSoal(null);
+$('sKategori').onchange = () => gambarOpsi(bacaOpsi());
+function bukaSoal(q) {
+  if (!$('soalPaket').value) return kabar('Buat paket jenis kuis satuan dulu.');
+  sedangUbah = q;
+  $('judulSoal').textContent = q ? 'Ubah soal' : 'Tambah soal';
+  $('sKategori').value = q ? q.kategori : 'TWK';
+  $('sTanya').value = q ? q.pertanyaan : '';
+  $('sGambar').value = q ? q.gambar_url : '';
+  $('sBahas').value = q ? q.pembahasan : '';
+  gambarOpsi(Object.fromEntries(HURUF.map(h => [h, { teks: q ? q['opsi_' + h.toLowerCase()] : '', poin: q ? q['poin_' + h.toLowerCase()] : '' }])));
+  pesanSalah($('formSoal'), '');
+  modal('modalSoal').show();
+}
+function gambarOpsi(o) {
+  const tkp = $('sKategori').value === 'TKP';
+  $('ketOpsi').textContent = tkp ? 'Isi kelima opsi dan bobotnya, 1 sampai 5.' : 'Isi kelima opsi, lalu pilih kunci jawabannya di kanan.';
+  $('sOpsi').replaceChildren(...HURUF.map(h => {
+    const teks = el('input', { class: 'form-control', 'aria-label': 'Opsi ' + h, 'data-teks': h });
+    teks.value = o[h].teks;
+    const nilai = tkp ? el('input', { class: 'form-control', type: 'number', min: 1, max: 5, 'aria-label': 'Bobot opsi ' + h, 'data-poin': h })
+      : el('input', { type: 'radio', name: 'kunci', value: h, 'aria-label': 'Kunci ' + h });
+    if (tkp) nilai.value = o[h].poin >= 1 && o[h].poin <= 5 ? o[h].poin : ''; else nilai.checked = Number(o[h].poin) === 5;
+    return el('div', { class: 'opsi-edit' }, el('strong', {}, h), teks, nilai);
+  }));
+}
+function bacaOpsi() {
+  const kunci = $('sOpsi').querySelector('[name=kunci]:checked');
+  return Object.fromEntries(HURUF.map(h => {
+    const p = $('sOpsi').querySelector(`[data-poin=${h}]`);
+    return [h, { teks: $('sOpsi').querySelector(`[data-teks=${h}]`).value, poin: p ? p.value : (kunci && kunci.value === h ? 5 : '') }];
+  }));
+}
+$('formSoal').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    const o = bacaOpsi(), kategori = $('sKategori').value;
+    const s = { kategori, pertanyaan: $('sTanya').value, gambar_url: $('sGambar').value, pembahasan: $('sBahas').value, opsi: {}, poin: {} };
+    HURUF.forEach(h => { s.opsi[h] = o[h].teks; s.poin[h] = o[h].poin; });
+    if (kategori !== 'TKP') s.kunci = HURUF.find(h => o[h].poin === 5) || '';
+    if (sedangUbah) await admin('adminUbahSoal', { question_id: sedangUbah.question_id, soal: s });
+    else await admin('adminImportSoal', { package_id: $('soalPaket').value, soal: [s] });
+    modal('modalSoal').hide();
+    kabar('Soal tersimpan.');
+    MUAT.soal();
+  });
+};
+function bukaHapus(q) {
+  sedangUbah = q;
+  $('isiHapus').textContent = q.pertanyaan.slice(0, 200);
+  pesanSalah($('modalHapus'), '');
+  modal('modalHapus').show();
+}
+$('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Menghapus...', async () => {
+  await admin('adminHapusSoal', { question_id: sedangUbah.question_id });
+  modal('modalHapus').hide();
+  kabar('Soal dihapus.');
+  MUAT.soal();
+});
+
+// ---------- import ----------
+const CONTOH = `[TWK]
+Pancasila sebagai dasar negara disahkan pada tanggal?
+A. 1 Juni 1945
+B. 18 Agustus 1945
+C. 17 Agustus 1945
+D. 22 Juni 1945
+E. 29 Mei 1945
+ANSWER: B
+PEMBAHASAN: Disahkan oleh PPKI pada 18 Agustus 1945.
+
+[TIU]
+2, 4, 8, 16, ...
+A. 18
+B. 20
+C. 24
+D. 32
+E. 36
+ANSWER: D
+
+[TKP]
+Atasan memberi tugas baru saat pekerjaanmu belum selesai. Sikapmu?
+A. Mengerjakan sebisanya [3]
+B. Menyusun prioritas lalu mengabari atasan [5]
+C. Menolak tugas baru [1]
+D. Meminta tambahan waktu [4]
+E. Menunggu ditanya lagi [2]
+PEMBAHASAN: Aspek yang dinilai adalah orientasi pada hasil.`;
+$('btnContoh').onclick = () => { if (!$('importTeks').value.trim()) $('importTeks').value = CONTOH; else $('importTeks').value += '\n\n' + CONTOH; pratinjau(); };
+let jeda;
+$('importTeks').oninput = () => { clearTimeout(jeda); jeda = setTimeout(pratinjau, 250); };
+function pratinjau() {
+  hasilParse = parseSoal($('importTeks').value);
+  const salah = hasilParse.filter(s => s.salah.length).length, n = hasilParse.length;
+  $('salahImport').hidden = true;
+  $('btnImport').disabled = !n || salah > 0 || !$('importPaket').value;
+  $('btnImport').textContent = n && !salah ? `Simpan ${n} soal` : 'Simpan soal';
+  $('ringkasImport').textContent = !n ? 'Pratinjau soal muncul di sini.' : salah ? `${n} soal terbaca, ${salah} perlu diperbaiki.` : `${n} soal siap disimpan.`;
+  $('pratinjau').replaceChildren(...hasilParse.map((s, i) => el('article', { class: 'pra' + (s.salah.length ? ' ada-salah' : '') },
+    el('p', { class: 'teks' }, el('strong', {}, `${i + 1}. ${s.kategori || 'Tanpa kategori'}: `), s.pertanyaan || '(kosong)'),
+    el('ol', { type: 'A' }, ...HURUF.filter(h => s.opsi[h]).map(h => el('li', { value: HURUF.indexOf(h) + 1, class: h === s.kunci ? 'kunci' : null }, s.opsi[h] + (s.poin[h] !== undefined ? ` (${s.poin[h]} poin)` : '') + (h === s.kunci ? ' (kunci)' : '')))),
+    s.pembahasan && el('p', { class: 'teks' }, 'Pembahasan: ' + s.pembahasan),
+    ...s.salah.map(x => el('p', { class: 'masalah' }, `${x}. Soal ini mulai di baris ${s.baris}.`)),
+    ...s.catatan.map(x => el('p', {}, 'Catatan: ' + x + '.')))));
+}
+$('btnImport').onclick = async e => {
+  const t = e.currentTarget, nama = $('importPaket').selectedOptions[0].textContent;
+  t.disabled = true;
+  t.textContent = 'Menyimpan...';
+  try {
+    const r = await admin('adminImportSoal', {
+      package_id: $('importPaket').value,
+      soal: hasilParse.map(({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan }) => ({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan }))
+    });
+    $('importTeks').value = '';
+    pratinjau();
+    kabar(`${r.tersimpan} soal tersimpan di ${nama}.`);
+  } catch (err) {
+    pratinjau();
+    $('salahImport').textContent = err.message;
+    $('salahImport').hidden = false;
+  }
+};
+
+// ---------- transaksi ----------
+async function sinkron(t) {
+  kabar('Mengecek ' + t.order_id + ' ke Midtrans...');
+  try {
+    const r = await admin('adminSinkronTransaksi', { order_id: t.order_id });
+    kabar(r.status === 'paid' ? `${t.order_id} sudah lunas.` : `${t.order_id} belum dibayar.`);
+    MUAT.transaksi();
+  } catch (e) { kabar(e.message); }
+}
+async function salinLink(t, tombol) {
+  const url = new URL('ujian.html#' + t.access_token, location.href).href;
+  try { await navigator.clipboard.writeText(url); tombol.textContent = 'Tersalin'; } catch { kabar('Link ujian: ' + url); }
+}
+
+tampil(Boolean(token()));

@@ -24,7 +24,8 @@ function gambarContoh(pilih) {
 
 // ---------- daftar paket ----------
 const rincian = p => `${p.jumlah_soal} soal, ${p.durasi_menit} menit`;
-const siap = p => p.jumlah_soal > 0;
+// UJIAN_SIAP false menahan penjualan selama halaman ujian belum jadi.
+const siap = p => p.jumlah_soal > 0 && window.KONFIG.UJIAN_SIAP !== false;
 
 function baris(judul, ket, harga, tombol) {
   return el('div', { class: 'baris' }, el('div', {}, el('h3', {}, judul), el('p', {}, ket)), el('span', { class: 'harga' }, harga), tombol);

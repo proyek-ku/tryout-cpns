@@ -8,7 +8,7 @@ Frontend statis di GitHub Pages, backend Google Apps Script, database Google She
 tryout-cpns/
 ├── index.html              landing: kuis tamu, paket member, login, dashboard member
 ├── ujian.html              antarmuka CAT                                              (tahap 4)
-├── admin.html              panel admin + import soal massal                           (tahap 5)
+├── admin.html              panel admin + import soal massal
 ├── assets/
 │   ├── css/style.css
 │   └── js/
@@ -21,7 +21,7 @@ tryout-cpns/
 ├── apps-script/            disalin ke Apps Script, tidak dipakai GitHub Pages
 │   ├── Code.gs
 │   └── appsscript.json
-└── tests/                  tes backend: node --test tests/backend.test.js
+└── tests/                  tes backend: node --test tests/backend.test.js tests/parser.test.js
                             coba lokal: node tests/server.js lalu buka http://localhost:8080
 ```
 

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin Tryout CPNS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link href="assets/css/style.css" rel="stylesheet">
+</head>
+<body>
+<header class="atas">
+  <div class="container d-flex align-items-center justify-content-between gap-3">
+    <span class="merek">Admin Tryout CPNS</span>
+    <div class="d-flex gap-2"><a class="btn btn-garis" href="./">Lihat website</a><button id="btnKeluar" class="btn btn-garis" type="button" hidden>Keluar</button></div>
+  </div>
+</header>
+
+<main class="container py-4">
+  <form id="formMasuk" class="kotak-masuk" novalidate hidden>
+    <h1 class="h2 mb-4">Masuk admin</h1>
+    <div class="mb-3"><label class="form-label" for="mUser">Username</label><input class="form-control" id="mUser" autocomplete="username"></div>
+    <div class="mb-3"><label class="form-label" for="mSandi">Password</label><input class="form-control" id="mSandi" type="password" autocomplete="current-password"></div>
+    <button class="btn btn-utama w-100" type="submit">Masuk</button>
+    <p class="salah" role="alert" hidden></p>
+  </form>
+
+  <div id="panel" hidden>
+    <ul class="nav nav-underline mb-4" role="tablist">
+      <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tPaket" data-muat="paket" type="button" role="tab">Paket dan harga</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tSoal" data-muat="soal" type="button" role="tab">Soal</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tImport" data-muat="import" type="button" role="tab">Import soal</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tTransaksi" data-muat="transaksi" type="button" role="tab">Transaksi</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tHasil" data-muat="hasil" type="button" role="tab">Nilai peserta</button></li>
+    </ul>
+    <p id="kabar" class="kabar" role="status" hidden></p>
+    <div class="tab-content">
+      <section class="tab-pane active" id="tPaket" role="tabpanel">
+        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Paket dan harga</h1><button class="btn btn-utama" type="button" id="btnPaketBaru">Tambah paket</button></div>
+        <div id="isiPaket"></div>
+      </section>
+      <section class="tab-pane" id="tSoal" role="tabpanel">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+          <div><label class="form-label" for="soalPaket">Kuis</label><select class="form-select pilih-paket" id="soalPaket"></select></div>
+          <button class="btn btn-utama" type="button" id="btnSoalBaru">Tambah satu soal</button>
+        </div>
+        <p id="jumlahSoal"></p>
+        <div id="isiSoal"></div>
+      </section>
+      <section class="tab-pane" id="tImport" role="tabpanel">
+        <div class="row g-4">
+          <div class="col-lg-5">
+            <label class="form-label" for="importPaket">Masukkan ke kuis</label>
+            <select class="form-select pilih-paket mb-3" id="importPaket"></select>
+            <div class="d-flex justify-content-between"><label class="form-label" for="importTeks">Tempel soal</label><button class="btn btn-link p-0" type="button" id="btnContoh">Isi contoh format</button></div>
+            <textarea class="form-control teks-import" id="importTeks" spellcheck="false"></textarea>
+          </div>
+          <div class="col-lg-7">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><p id="ringkasImport" class="mb-0" role="status"></p><button class="btn btn-utama" type="button" id="btnImport" disabled>Simpan soal</button></div>
+            <p class="salah teks" id="salahImport" role="alert" hidden></p>
+            <div id="pratinjau"></div>
+          </div>
+        </div>
+      </section>
+      <section class="tab-pane" id="tTransaksi" role="tabpanel">
+        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Transaksi</h1><button class="btn btn-garis" type="button" data-segarkan="transaksi">Muat ulang</button></div>
+        <div id="isiTransaksi"></div>
+      </section>
+      <section class="tab-pane" id="tHasil" role="tabpanel">
+        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Nilai peserta</h1><button class="btn btn-garis" type="button" data-segarkan="hasil">Muat ulang</button></div>
+        <div id="isiHasil"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="modal fade" id="modalPaket" tabindex="-1" aria-labelledby="judulPaket" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formPaket" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulPaket"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="pNama">Nama paket</label><input class="form-control" id="pNama" name="nama_paket" maxlength="100"></div>
+      <div class="col-6"><label class="form-label" for="pTipe">Jenis</label><select class="form-select" id="pTipe" name="tipe"><option value="guest">Kuis satuan (tamu)</option><option value="member">Paket kuota (member)</option></select></div>
+      <div class="col-6"><label class="form-label" for="pStatus">Status</label><select class="form-select" id="pStatus" name="status"><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option></select></div>
+      <div class="col-6"><label class="form-label" for="pHarga">Harga (Rp)</label><input class="form-control" id="pHarga" name="harga" type="number" min="1" inputmode="numeric"></div>
+      <div class="col-6"><label class="form-label" for="pKuota">Jumlah kuota</label><input class="form-control" id="pKuota" name="jumlah_kuota" type="number" min="1" inputmode="numeric"></div>
+      <div class="col-12"><label class="form-label" for="pDurasi">Durasi ujian (menit)</label><input class="form-control" id="pDurasi" name="durasi_menit" type="number" min="1" inputmode="numeric"></div>
+      <div class="col-4"><label class="form-label" for="pTwk">Passing TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4"><label class="form-label" for="pTiu">Passing TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4"><label class="form-label" for="pTkp">Passing TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
+    </div><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan paket</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalSoal" tabindex="-1" aria-labelledby="judulSoal" aria-hidden="true">
+  <div class="modal-dialog modal-lg"><form class="modal-content" id="formSoal" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulSoal"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body">
+      <div class="mb-3"><label class="form-label" for="sKategori">Kategori</label><select class="form-select" id="sKategori"><option>TWK</option><option>TIU</option><option>TKP</option></select></div>
+      <div class="mb-3"><label class="form-label" for="sTanya">Pertanyaan</label><textarea class="form-control" id="sTanya" rows="4"></textarea></div>
+      <div class="mb-3"><label class="form-label" for="sGambar">Alamat gambar (opsional)</label><input class="form-control" id="sGambar" type="url" placeholder="https://"></div>
+      <p class="mb-2" id="ketOpsi"></p>
+      <div id="sOpsi"></div>
+      <div class="mt-3"><label class="form-label" for="sBahas">Pembahasan (opsional)</label><textarea class="form-control" id="sBahas" rows="3"></textarea></div>
+      <p class="salah" role="alert" hidden></p>
+    </div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan soal</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalHapus" tabindex="-1" aria-labelledby="judulHapus" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h2 class="modal-title h4" id="judulHapus">Hapus soal ini?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p class="teks" id="isiHapus"></p><p class="mb-0">Soal yang dihapus tidak bisa dikembalikan.</p><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-garis" type="button" data-bs-dismiss="modal">Batal</button><button class="btn btn-danger" type="button" id="btnHapus">Hapus soal</button></div>
+  </div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/parser-aiken.js"></script>
+<script src="assets/js/admin.js"></script>
+</body>
+</html>

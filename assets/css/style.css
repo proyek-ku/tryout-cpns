@@ -6,7 +6,7 @@
 }
 [hidden] { display: none !important; }
 body { font-size: 1.0625rem; line-height: 1.55; }
-h1, h2, h3, .h2, .h4 { font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+h1, h2, h3, .h2, .h3, .h4 { font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
 h1 { font-size: clamp(2.1rem, 4.6vw, 3.25rem); text-wrap: balance; }
 .lead { font-size: 1.2rem; font-weight: 400; margin: 1.1rem 0 1.6rem; max-width: 34em; }
 .btn { --bs-btn-border-radius: 4px; --bs-btn-font-weight: 700; min-height: 44px; }
@@ -68,3 +68,20 @@ button.pilihan:hover { background: var(--kabut); }
   .baris > div:first-child { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* admin */
+.kotak-masuk { max-width: 24rem; margin: 3rem auto; }
+.nav-underline { --bs-nav-link-color: var(--redup); --bs-nav-link-hover-color: var(--biru); --bs-nav-underline-link-active-color: var(--biru); --bs-nav-underline-gap: 1.5rem; }
+.form-select { border-color: var(--redup); border-radius: 4px; min-height: 44px; }
+.kabar { background: #e0f2eb; padding: .7rem 1rem; border-radius: 4px; }
+textarea.teks-import { min-height: 28rem; font-size: 1rem; }
+.pra { padding: .9rem 0; border-top: 1px solid var(--garis); }
+.pra.ada-salah { border-left: 4px solid var(--merah); padding-left: 1rem; }
+.pra p { margin: 0; }
+.pra ol { margin: .4rem 0; padding-left: 1.4rem; }
+.pra .kunci { font-weight: 700; color: var(--hijau); }
+.masalah { color: var(--merah); font-weight: 700; }
+.opsi-edit { display: grid; grid-template-columns: 1.5rem 1fr 5.5rem; gap: .6rem; align-items: center; margin-bottom: .5rem; }
+.opsi-edit input[type=radio] { width: 1.4rem; height: 1.4rem; justify-self: center; }
+.potong { max-width: 34rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+a.btn { display: inline-flex; align-items: center; }
