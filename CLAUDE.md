@@ -1,0 +1,54 @@
+# Tryout CPNS (SKD)
+
+Web tryout SKD berbayar. Pemilik: Andre. Balas dalam Bahasa Indonesia santai, langsung kerjakan sampai jadi, jangan cuma memberi langkah-langkah.
+
+Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.github.io/tryout-cpns/ (1-2 menit setelah push).
+
+## Arsitektur
+
+- Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
+- Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
+- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions`.
+- Pembayaran: Midtrans Snap, masih **Sandbox**.
+
+`README.md` berisi struktur file dan cara pasang backend.
+
+## Status
+
+- [x] Backend online, webhook Midtrans terpasang
+- [x] `index.html`: landing, checkout tamu, login, dashboard member
+- [x] `admin.html`: paket, soal, import massal, transaksi, nilai
+- [ ] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. Setelah jadi, ubah `UJIAN_SIAP` ke `true` di `assets/js/config.js`; selama `false`, tombol beli terkunci.
+- [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
+
+## Aturan yang tidak boleh dilanggar
+
+1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
+2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
+3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser.
+5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
+6. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
+
+## Hal yang mudah salah
+
+- Signature webhook memakai **Signature Secret Key**, bukan Server Key (Midtrans memisahkannya sejak 28 Oktober 2026).
+- Balasan webhook memakai `HtmlService`. `ContentService` membalas 302, yang oleh Midtrans dianggap gagal.
+- Fetch ke Apps Script harus `Content-Type: text/plain`. Header lain memicu preflight yang tidak bisa dijawab.
+- Mengubah `Code.gs` di repo **tidak** mengubah backend. Andre harus menempelnya ke Apps Script, lalu Deploy > Manage deployments > Edit > New version supaya URL tetap. Beri tahu dia setiap kali ini perlu.
+- Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
+
+## Perintah
+
+```
+node --test tests/backend.test.js tests/parser.test.js
+node tests/server.js     # http://localhost:8080, Google dan Midtrans tiruan
+```
+
+Server lokal: admin `admin` / `admin-lokal-uji`. Membuka `/uji/lunas` menandai transaksi terakhir sebagai lunas. Jalankan tes sebelum commit, dan coba alurnya di browser untuk perubahan tampilan.
+
+## Gaya
+
+- Kode dan komentar dalam Bahasa Indonesia, mengikuti nama yang sudah ada.
+- Tampilan: font Atkinson Hyperlegible, biru `#1d4e9e`, variabel warna di `assets/css/style.css`. Hijau = sudah dijawab, kuning = ragu-ragu, putih = belum.
+- Jangan memakai logo atau nama BKN sebagai identitas. Situs ini tidak terafiliasi dengan instansi pemerintah.

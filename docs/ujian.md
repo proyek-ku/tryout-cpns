@@ -1,0 +1,38 @@
+# Spesifikasi ujian.html
+
+Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `style.css` yang sudah ada.
+
+## Masuk
+
+- Token ada di URL setelah tanda pagar: `ujian.html#<48 karakter hex>`.
+- `API.panggil('muatUjian', { access_token })` mengembalikan salah satu:
+  - `{ selesai: false, nama, nama_paket, waktu_batas, waktu_server, soal: [{ question_id, kategori, pertanyaan, gambar_url, opsi: {A..E} }] }`
+  - `{ selesai: true, hasil }`, langsung tampilkan hasil
+- Timer tamu mulai saat `muatUjian` pertama kali dipanggil. Jadi sebelum memanggilnya, tampilkan halaman petunjuk dengan tombol "Mulai ujian". Kalau sudah ada jawaban tersimpan untuk token itu, langsung lanjutkan.
+
+## Layar
+
+- Header: nama peserta, kategori aktif, timer mundur.
+- Satu soal per layar, tombol Sebelumnya, Ragu-ragu, Simpan dan lanjutkan.
+- Navigasi nomor: hijau sudah dijawab, kuning ragu-ragu, putih belum. Beri pembeda selain warna (misalnya label untuk pembaca layar). Di HP, navigasi bisa dibuka-tutup.
+- `gambar_url` hanya ditampilkan kalau diawali `https://`.
+
+## Timer dan simpan otomatis
+
+- Hitung sisa waktu dengan `waktu_batas - (Date.now() + selisih)`, selisih = `waktu_server - Date.now()` saat data diterima. Jam laptop peserta bisa salah.
+- Jawaban dan tanda ragu disimpan ke localStorage setiap berubah, dengan kunci per token (`Simpan.tulis`).
+- Waktu habis: kirim otomatis. Server masih menerima 15 menit setelah batas.
+
+## Selesai
+
+- Konfirmasi dulu, sebutkan jumlah soal yang kosong dan ragu-ragu.
+- `API.panggil('selesaiUjian', { access_token, jawaban: { [question_id]: 'A' } })` mengembalikan `hasil`: `nama, nama_paket, skor_twk, skor_tiu, skor_tkp, total_skor, status_lulus, waktu_selesai`.
+- Kalau gagal karena jaringan atau kode `SIBUK`, jawaban tidak boleh hilang: tampilkan pesan dan coba lagi otomatis. Kirim ulang aman, server tidak menilai dua kali.
+- Setelah berhasil: hapus simpanan jawaban, hapus `Simpan.hapus('siap')` kalau tokennya sama, tampilkan TWK, TIU, TKP, total, dan Lulus / Tidak Lulus.
+
+## Selesai dikerjakan kalau
+
+- Refresh di tengah ujian tidak menghilangkan jawaban dan tidak mengulang timer.
+- Alur penuh lolos di `node tests/server.js`: bayar, kerjakan, kirim, skor tampil.
+- Tidak ada geser samping di layar 375px.
+- `UJIAN_SIAP` diubah ke `true`.

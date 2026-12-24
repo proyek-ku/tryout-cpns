@@ -7,7 +7,7 @@ Frontend statis di GitHub Pages, backend Google Apps Script, database Google She
 ```
 tryout-cpns/
 ├── index.html              landing: kuis tamu, paket member, login, dashboard member
-├── ujian.html              antarmuka CAT                                              (tahap 4)
+├── ujian.html              antarmuka CAT (belum dibuat, lihat docs/ujian.md)
 ├── admin.html              panel admin + import soal massal
 ├── assets/
 │   ├── css/style.css
@@ -18,6 +18,8 @@ tryout-cpns/
 │       ├── ujian.js
 │       ├── admin.js
 │       └── parser-aiken.js parser format [TWK]/[TIU]/[TKP]
+├── CLAUDE.md               catatan untuk Claude Code
+├── docs/                   spesifikasi
 ├── apps-script/            disalin ke Apps Script, tidak dipakai GitHub Pages
 │   ├── Code.gs
 │   └── appsscript.json
