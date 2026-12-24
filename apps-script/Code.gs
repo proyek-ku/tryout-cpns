@@ -1,0 +1,893 @@
+/**
+ * SISTEM TRYOUT CPNS (SKD) - Backend Google Apps Script
+ *
+ * Script Properties yang WAJIB diisi (Project Settings > Script Properties):
+ *   MIDTRANS_SERVER_KEY     Server Key dari dashboard Midtrans
+ *   MIDTRANS_SIGNATURE_KEY  Signature Secret Key (Access Keys), untuk memeriksa webhook
+ *   MIDTRANS_IS_PRODUCTION  "false" = Sandbox, "true" = Production
+ *   ADMIN_USERNAME          username panel admin
+ *   ADMIN_PASSWORD          password panel admin (minimal 10 karakter)
+ *
+ * TOKEN_SECRET dan PASSWORD_PEPPER dibuat otomatis oleh setupDatabase().
+ * Jangan diganti setelah ada member: semua password member jadi tidak berlaku.
+ */
+
+// ID spreadsheet database. Bukan rahasia, selama spreadsheet-nya tidak dibagikan.
+var SPREADSHEET_ID = '1VnrY18grmtA0CCFuP9jR-u_bc5m_qJyA558thHDWnI4';
+
+var KONFIG = {
+  ZONA: 'Asia/Jakarta',
+  TOLERANSI_KIRIM_MENIT: 15,   // jawaban masih diterima sekian menit setelah waktu habis
+  UMUR_TOKEN_MEMBER_JAM: 24 * 7,
+  UMUR_TOKEN_ADMIN_JAM: 8,
+  ITERASI_HASH: 300,
+  MAKS_GAGAL_LOGIN: 5,
+  BLOKIR_LOGIN_DETIK: 900,
+  MAKS_IMPORT: 500
+};
+
+var SKEMA = {
+  Users: ['user_id', 'nama', 'email', 'no_wa', 'password_hash', 'kuota_tryout', 'paket_aktif', 'created_at'],
+  Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status'],
+  Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan'],
+  Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at'],
+  Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai'],
+  // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
+  Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status']
+};
+
+var KATEGORI = ['TWK', 'TIU', 'TKP'];
+var HURUF = ['a', 'b', 'c', 'd', 'e'];
+
+// ============================================================================
+// SETUP - jalankan sekali dari editor
+// ============================================================================
+
+function setupDatabase() {
+  var ss = bukaDatabase_();
+  ss.setSpreadsheetTimeZone(KONFIG.ZONA);
+  Object.keys(SKEMA).forEach(function (nama) {
+    var sheet = ss.getSheetByName(nama) || ss.insertSheet(nama);
+    var kolom = SKEMA[nama];
+    if (sheet.getLastRow() > 0) {
+      var ada = sheet.getRange(1, 1, 1, kolom.length).getValues()[0].map(String);
+      if (ada.join('|') !== kolom.join('|')) {
+        throw new Error('Header tab "' + nama + '" tidak sesuai. Perbaiki manual, data tidak saya timpa.');
+      }
+      return;
+    }
+    sheet.getRange(1, 1, 1, kolom.length).setValues([kolom]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  });
+  var props = PropertiesService.getScriptProperties();
+  ['TOKEN_SECRET', 'PASSWORD_PEPPER'].forEach(function (k) {
+    if (!props.getProperty(k)) props.setProperty(k, acak_(64));
+  });
+  var kurang = ['MIDTRANS_SERVER_KEY', 'MIDTRANS_SIGNATURE_KEY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD'].filter(function (k) {
+    return !props.getProperty(k);
+  });
+  console.log('Database siap.' + (kurang.length ? ' Script Properties yang belum diisi: ' + kurang.join(', ') : ''));
+}
+
+/** Opsional: isi 2 paket contoh. Hanya jalan kalau tab Packages masih kosong. */
+function isiPaketContoh() {
+  denganKunci_(function () {
+    if (tabel_('Packages').semua().length) throw new Error('Tab Packages sudah berisi data.');
+    tabel_('Packages').tambah([
+      { package_id: 'KUIS-01', nama_paket: 'Tryout SKD 1', tipe: 'guest', harga: 15000, jumlah_kuota: 1, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'aktif' },
+      { package_id: 'MEMBER-5X', nama_paket: 'Paket 5x Tryout', tipe: 'member', harga: 60000, jumlah_kuota: 5, durasi_menit: 100, passing_twk: 65, passing_tiu: 80, passing_tkp: 166, status: 'aktif' }
+    ]);
+  });
+}
+
+// ============================================================================
+// ROUTER
+// Frontend mengirim POST dengan Content-Type text/plain berisi JSON {action, ...}
+// supaya browser tidak mengirim preflight OPTIONS (GAS tidak bisa menjawabnya).
+// ============================================================================
+
+var AKSI_PUBLIK = {
+  daftarPaket: daftarPaket_,
+  registrasi: registrasi_,
+  login: login_,
+  adminLogin: adminLogin_,
+  checkoutGuest: checkoutGuest_,
+  cekPembayaran: cekPembayaran_,
+  muatUjian: muatUjian_,
+  selesaiUjian: selesaiUjian_
+};
+
+var AKSI_MEMBER = {
+  profil: profil_,
+  checkoutMember: checkoutMember_,
+  mulaiUjianMember: mulaiUjianMember_,
+  riwayat: riwayat_,
+  pembahasan: pembahasan_
+};
+
+var AKSI_ADMIN = {
+  adminPaket: function () { return tabel_('Packages').semua().map(bersih_); },
+  adminSimpanPaket: adminSimpanPaket_,
+  adminTransaksi: adminTransaksi_,
+  adminSinkronTransaksi: adminSinkronTransaksi_,
+  adminHasil: adminHasil_,
+  adminSoal: adminSoal_,
+  adminImportSoal: adminImportSoal_,
+  adminUbahSoal: adminUbahSoal_,
+  adminHapusSoal: adminHapusSoal_
+};
+
+function doGet(e) {
+  var aksi = (e && e.parameter && e.parameter.action) || 'ping';
+  return balas_(function () {
+    if (aksi === 'daftarPaket') return daftarPaket_();
+    return { layanan: 'Tryout CPNS', waktu: iso_(new Date()) };
+  });
+}
+
+function doPost(e) {
+  var body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    body = null;
+  }
+  if (body && body.signature_key && body.order_id && !body.action) return webhookMidtrans_(body);
+
+  return balas_(function () {
+    if (!body || typeof body !== 'object') gagal_('FORMAT', 'Permintaan tidak valid.');
+    var aksi = String(body.action || '');
+    if (punya_(AKSI_PUBLIK, aksi)) return AKSI_PUBLIK[aksi](body);
+    if (punya_(AKSI_MEMBER, aksi)) return AKSI_MEMBER[aksi](body, bacaToken_(body.token, 'member'));
+    if (punya_(AKSI_ADMIN, aksi)) {
+      bacaToken_(body.token, 'admin');
+      return AKSI_ADMIN[aksi](body);
+    }
+    gagal_('AKSI', 'Aksi tidak dikenal.');
+  });
+}
+
+function balas_(fn) {
+  var hasil;
+  try {
+    hasil = { ok: true, data: fn() };
+  } catch (err) {
+    if (err && err.kode) {
+      hasil = { ok: false, error: { kode: err.kode, pesan: err.message } };
+    } else {
+      console.error(err && err.stack ? err.stack : err);
+      hasil = { ok: false, error: { kode: 'SERVER', pesan: 'Terjadi gangguan di server. Coba lagi sebentar.' } };
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify(hasil)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ============================================================================
+// MIDTRANS
+// ============================================================================
+
+/**
+ * Balasan memakai HtmlService, bukan ContentService: ContentService membalas
+ * lewat redirect 302, dan Midtrans menganggap 302 sebagai notifikasi gagal.
+ */
+function webhookMidtrans_(notif) {
+  var pesan;
+  if (!tandaTanganSah_(notif)) {
+    console.warn('Webhook ditolak, signature salah. order_id=' + notif.order_id);
+    pesan = 'signature tidak valid';
+  } else {
+    pesan = terapkanStatus_(notif) || 'order tidak dikenal, diabaikan';
+  }
+  return HtmlService.createHtmlOutput(pesan);
+}
+
+function tandaTanganSah_(n) {
+  var mentah = String(n.order_id) + String(n.status_code) + String(n.gross_amount) + wajibProp_('MIDTRANS_SIGNATURE_KEY');
+  var hitung = hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, mentah, Utilities.Charset.UTF_8));
+  return samaAman_(hitung, String(n.signature_key).toLowerCase());
+}
+
+/**
+ * Menerapkan status Midtrans ke Transactions. Aman dipanggil berulang: kuota dan
+ * access_token hanya diberikan sekali, saat status berubah menjadi paid.
+ * @return {string|null} status akhir, null kalau order tidak ada
+ */
+function terapkanStatus_(n) {
+  var lunas = String(n.status_code) === '200' &&
+    (n.transaction_status === 'settlement' || n.transaction_status === 'capture') &&
+    (!n.fraud_status || n.fraud_status === 'accept');
+  // "deny" tetap pending: pembeli masih bisa mencoba metode bayar lain di Snap.
+  var mati = n.transaction_status === 'expire' || n.transaction_status === 'cancel';
+
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions');
+    var t = trx.cari('order_id', n.order_id);
+    if (!t) return null;
+    if (t.status === 'paid') return 'paid';
+    if (Number(n.gross_amount) !== Number(t.amount)) {
+      console.error('Nominal tidak cocok untuk ' + t.order_id + ': ' + n.gross_amount + ' vs ' + t.amount);
+      return t.status;
+    }
+    if (lunas) {
+      if (t.tipe === 'member') {
+        var users = tabel_('Users');
+        var u = users.cari('user_id', t.user_id);
+        var p = tabel_('Packages').cari('package_id', t.package_id);
+        if (!u || !p) throw new Error('User/paket hilang untuk order lunas ' + t.order_id);
+        users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) + angka_(p.jumlah_kuota), paket_aktif: p.nama_paket });
+        trx.ubah(t, { status: 'paid' });
+      } else {
+        trx.ubah(t, { status: 'paid', access_token: acak_(48) });
+      }
+      return 'paid';
+    }
+    if (mati && t.status !== 'expire') {
+      trx.ubah(t, { status: 'expire' });
+      return 'expire';
+    }
+    return t.status;
+  });
+}
+
+function midtrans_(metode, jalur, payload) {
+  var produksi = String(prop_('MIDTRANS_IS_PRODUCTION')).toLowerCase() === 'true';
+  var host = (jalur.indexOf('/snap/') === 0 ? 'https://app.' : 'https://api.') + (produksi ? '' : 'sandbox.') + 'midtrans.com';
+  var opsi = {
+    method: metode,
+    contentType: 'application/json',
+    headers: { Accept: 'application/json', Authorization: 'Basic ' + Utilities.base64Encode(wajibProp_('MIDTRANS_SERVER_KEY') + ':') },
+    muteHttpExceptions: true
+  };
+  if (payload) opsi.payload = JSON.stringify(payload);
+  var res = UrlFetchApp.fetch(host + jalur, opsi);
+  var isi = {};
+  try { isi = JSON.parse(res.getContentText()); } catch (err) { /* dibiarkan kosong */ }
+  return { http: res.getResponseCode(), isi: isi };
+}
+
+/** Bertanya langsung ke Midtrans, untuk berjaga kalau webhook telat atau hilang. */
+function sinkronkan_(orderId) {
+  var r = midtrans_('get', '/v2/' + encodeURIComponent(orderId) + '/status');
+  if (r.http !== 200 || r.isi.order_id !== orderId) return; // 404 = metode bayar belum dipilih
+  terapkanStatus_(r.isi);
+}
+
+function buatTransaksi_(paket, pembeli) {
+  var harga = angka_(paket.harga);
+  if (harga <= 0 || harga % 1 !== 0) gagal_('HARGA', 'Harga paket belum diatur dengan benar.');
+  var orderId = 'TRX-' + Utilities.formatDate(new Date(), KONFIG.ZONA, 'yyMMddHHmmss') + '-' + acak_(8);
+
+  denganKunci_(function () {
+    tabel_('Transactions').tambah([{
+      order_id: orderId, tipe: paket.tipe, user_id: pembeli.user_id || '', nama: pembeli.nama, email: pembeli.email,
+      no_wa: pembeli.no_wa, package_id: paket.package_id, amount: harga, status: 'pending',
+      snap_token: '', access_token: '', created_at: iso_(new Date())
+    }]);
+  });
+
+  var pelanggan = { first_name: pembeli.nama };
+  if (pembeli.email) pelanggan.email = pembeli.email;
+  if (pembeli.no_wa) pelanggan.phone = pembeli.no_wa;
+  var r = midtrans_('post', '/snap/v1/transactions', {
+    transaction_details: { order_id: orderId, gross_amount: harga },
+    item_details: [{ id: paket.package_id, price: harga, quantity: 1, name: String(paket.nama_paket).slice(0, 50) }],
+    customer_details: pelanggan,
+    expiry: { unit: 'hours', duration: 24 }
+  });
+
+  var token = r.isi.token;
+  denganKunci_(function () {
+    var trx = tabel_('Transactions');
+    trx.ubah(trx.cari('order_id', orderId), token ? { snap_token: token } : { status: 'expire' });
+  });
+  if (!token) {
+    console.error('Snap gagal HTTP ' + r.http + ': ' + JSON.stringify(r.isi));
+    gagal_('MIDTRANS', 'Pembayaran belum bisa dibuat. Coba lagi sebentar.');
+  }
+  return { order_id: orderId, snap_token: token, amount: harga };
+}
+
+// ============================================================================
+// PAKET & CHECKOUT
+// ============================================================================
+
+function daftarPaket_() {
+  var jumlah = {};
+  tabel_('Questions').semua().forEach(function (q) {
+    jumlah[q.package_id] = (jumlah[q.package_id] || 0) + 1;
+  });
+  return tabel_('Packages').semua().filter(aktif_).map(function (p) {
+    var o = bersih_(p);
+    delete o.status;
+    o.jumlah_soal = jumlah[p.package_id] || 0;
+    return o;
+  });
+}
+
+function ambilPaket_(id, tipe) {
+  var p = tabel_('Packages').cari('package_id', id);
+  if (!p || !aktif_(p) || (tipe && p.tipe !== tipe)) gagal_('PAKET', 'Paket tidak ditemukan atau sudah tidak aktif.');
+  return p;
+}
+
+function checkoutGuest_(b) {
+  var pembeli = { nama: teks_(b.nama, 'Nama', 2, 100), email: email_(b.email, false), no_wa: wa_(b.no_wa) };
+  if (!pembeli.email && !pembeli.no_wa) gagal_('INPUT', 'Isi email atau nomor WhatsApp.');
+  var paket = ambilPaket_(b.package_id, 'guest');
+  if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk kuis ini belum tersedia.');
+  return buatTransaksi_(paket, pembeli);
+}
+
+function checkoutMember_(b, userId) {
+  return buatTransaksi_(ambilPaket_(b.package_id, 'member'), ambilUser_(userId));
+}
+
+/**
+ * Dipanggil berkala setelah pop-up Snap ditutup. snap_token ikut diminta supaya
+ * orang yang cuma tahu order_id tidak bisa mengambil access_token.
+ */
+function cekPembayaran_(b) {
+  var t = ambil();
+  if (t.status === 'pending') {
+    var cache = CacheService.getScriptCache();
+    var kunci = 'sinkron:' + t.order_id;
+    if (!cache.get(kunci)) {
+      cache.put(kunci, '1', 10);
+      sinkronkan_(t.order_id);
+      t = ambil();
+    }
+  }
+  return { status: t.status, tipe: t.tipe, access_token: t.status === 'paid' ? t.access_token : '' };
+
+  function ambil() {
+    var x = tabel_('Transactions').cari('order_id', b.order_id);
+    if (!x || !x.snap_token || !samaAman_(String(b.snap_token || ''), x.snap_token)) gagal_('TRANSAKSI', 'Transaksi tidak ditemukan.');
+    return x;
+  }
+}
+
+// ============================================================================
+// MEMBER
+// ============================================================================
+
+function registrasi_(b) {
+  var data = {
+    user_id: 'USR-' + acak_(12),
+    nama: teks_(b.nama, 'Nama', 2, 100),
+    email: email_(b.email, true),
+    no_wa: wa_(b.no_wa),
+    kuota_tryout: 0, paket_aktif: '', created_at: iso_(new Date())
+  };
+  var sandi = String(b.password || '');
+  if (sandi.length < 8 || sandi.length > 128) gagal_('INPUT', 'Password minimal 8 karakter.');
+  data.password_hash = hashSandi_(sandi);
+  denganKunci_(function () {
+    if (tabel_('Users').cari('email', data.email)) gagal_('EMAIL', 'Email sudah terdaftar. Silakan login.');
+    tabel_('Users').tambah([data]);
+  });
+  return sesiMember_(data);
+}
+
+function login_(b) {
+  var email = String(b.email || '').trim().toLowerCase();
+  return batasiLogin_('m:' + email, function () {
+    var u = tabel_('Users').cari('email', email);
+    return u && cocokSandi_(String(b.password || ''), u.password_hash) ? sesiMember_(u) : null;
+  });
+}
+
+function adminLogin_(b) {
+  return batasiLogin_('admin', function () {
+    var sandi = wajibProp_('ADMIN_PASSWORD');
+    if (sandi.length < 10) gagal_('KONFIG', 'ADMIN_PASSWORD minimal 10 karakter.');
+    var cocok = samaAman_(String(b.username || ''), wajibProp_('ADMIN_USERNAME')) & samaAman_(String(b.password || ''), sandi);
+    return cocok ? { token: buatToken_('admin', 'admin', KONFIG.UMUR_TOKEN_ADMIN_JAM) } : null;
+  });
+}
+
+function sesiMember_(u) {
+  return { token: buatToken_(u.user_id, 'member', KONFIG.UMUR_TOKEN_MEMBER_JAM), profil: profilPublik_(u) };
+}
+
+function profilPublik_(u) {
+  return { nama: u.nama, email: u.email, no_wa: u.no_wa, kuota_tryout: angka_(u.kuota_tryout), paket_aktif: u.paket_aktif };
+}
+
+function profil_(b, userId) { return profilPublik_(ambilUser_(userId)); }
+
+function ambilUser_(userId) {
+  var u = tabel_('Users').cari('user_id', userId);
+  if (!u) gagal_('LOGIN', 'Akun tidak ditemukan. Silakan login lagi.');
+  return u;
+}
+
+function riwayat_(b, userId) {
+  var nama = petaNamaPaket_();
+  return tabel_('Results').semua().filter(function (r) { return r.user_id === userId; }).reverse().map(function (r) {
+    return hasilPublik_(r, nama[r.package_id]);
+  });
+}
+
+function pembahasan_(b, userId) {
+  var r = tabel_('Results').cari('result_id', b.result_id);
+  if (!r || r.user_id !== userId) gagal_('HASIL', 'Hasil ujian tidak ditemukan.');
+  var jawaban = JSON.parse(r.jawaban_json || '{}');
+  return {
+    hasil: hasilPublik_(r, petaNamaPaket_()[r.package_id]),
+    soal: soalPaket_(r.package_id).map(function (q) {
+      var o = soalTanpaKunci_(q);
+      o.poin = {};
+      HURUF.forEach(function (h) { o.poin[h.toUpperCase()] = angka_(q['poin_' + h]); });
+      o.jawaban = jawaban[q.question_id] || '';
+      o.pembahasan = q.pembahasan;
+      return o;
+    })
+  };
+}
+
+// ============================================================================
+// UJIAN
+// ============================================================================
+
+/** Memakai 1 kuota. Ujian yang masih berjalan dilanjutkan tanpa memotong kuota lagi. */
+function mulaiUjianMember_(b, userId) {
+  var paket = ambilPaket_(b.package_id);
+  if (!soalPaket_(paket.package_id).length) gagal_('SOAL', 'Soal untuk paket ini belum tersedia.');
+  return denganKunci_(function () {
+    var berjalan = tabel_('Sessions').semua().filter(function (s) {
+      return s.user_id === userId && s.package_id === paket.package_id && s.status === 'berjalan' && Date.parse(s.waktu_batas) > Date.now();
+    })[0];
+    if (berjalan) return { access_token: berjalan.access_token, lanjutan: true };
+
+    var users = tabel_('Users');
+    var u = ambilUser_(userId);
+    if (angka_(u.kuota_tryout) < 1) gagal_('KUOTA', 'Kuota tryout habis. Silakan beli paket dulu.');
+    users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) - 1 });
+    var s = bukaSesi_(paket, { access_token: acak_(48), order_id: 'UJIAN-' + acak_(12), user_id: userId, nama: u.nama });
+    return { access_token: s.access_token, lanjutan: false };
+  });
+}
+
+/** Harus dipanggil di dalam denganKunci_. */
+function bukaSesi_(paket, s) {
+  var mulai = Date.now();
+  s.package_id = paket.package_id;
+  s.waktu_mulai = iso_(new Date(mulai));
+  s.waktu_batas = iso_(new Date(mulai + angka_(paket.durasi_menit) * 60000));
+  s.status = 'berjalan';
+  tabel_('Sessions').tambah([s]);
+  return s;
+}
+
+/** Soal dikirim TANPA poin dan pembahasan. Timer tamu mulai saat pertama kali dipanggil. */
+function muatUjian_(b) {
+  var token = tokenUjian_(b);
+  var s = tabel_('Sessions').cari('access_token', token);
+  if (!s) {
+    s = denganKunci_(function () {
+      var ada = tabel_('Sessions').cari('access_token', token);
+      if (ada) return ada;
+      var t = tabel_('Transactions').cari('access_token', token);
+      if (!t || t.status !== 'paid') gagal_('TOKEN', 'Link ujian tidak valid.');
+      var p = tabel_('Packages').cari('package_id', t.package_id);
+      if (!p) gagal_('PAKET', 'Paket ujian tidak ditemukan. Hubungi admin.');
+      return bukaSesi_(p, { access_token: token, order_id: t.order_id, user_id: '', nama: t.nama });
+    });
+  }
+  var paket = tabel_('Packages').cari('package_id', s.package_id) || {};
+  if (s.status === 'selesai') {
+    return { selesai: true, hasil: hasilPublik_(tabel_('Results').cari('order_id', s.order_id), paket.nama_paket) };
+  }
+  return {
+    selesai: false,
+    nama: s.nama,
+    nama_paket: paket.nama_paket,
+    waktu_batas: Date.parse(s.waktu_batas),
+    waktu_server: Date.now(),
+    soal: soalPaket_(s.package_id).map(soalTanpaKunci_)
+  };
+}
+
+/** Skor dihitung di sini. Kirim ulang tidak menilai dua kali, hanya mengembalikan hasil pertama. */
+function selesaiUjian_(b) {
+  var token = tokenUjian_(b);
+  return denganKunci_(function () {
+    var sesi = tabel_('Sessions');
+    var s = sesi.cari('access_token', token);
+    if (!s) gagal_('TOKEN', 'Sesi ujian tidak ditemukan.');
+    var paket = tabel_('Packages').cari('package_id', s.package_id);
+    var lama = tabel_('Results').cari('order_id', s.order_id);
+    if (lama) return hasilPublik_(lama, paket && paket.nama_paket);
+    if (!paket) gagal_('PAKET', 'Paket ujian tidak ditemukan. Hubungi admin.');
+    if (Date.now() > Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000) {
+      gagal_('WAKTU', 'Batas waktu pengiriman jawaban sudah lewat.');
+    }
+    var nilai = hitungSkor_(soalPaket_(s.package_id), b.jawaban, paket);
+    var r = {
+      result_id: 'HSL-' + acak_(12), order_id: s.order_id, user_id: s.user_id, nama: s.nama, package_id: s.package_id,
+      skor_twk: nilai.TWK, skor_tiu: nilai.TIU, skor_tkp: nilai.TKP, total_skor: nilai.TWK + nilai.TIU + nilai.TKP,
+      status_lulus: nilai.lulus ? 'Lulus' : 'Tidak Lulus',
+      jawaban_json: JSON.stringify(nilai.jawaban), waktu_selesai: iso_(new Date())
+    };
+    tabel_('Results').tambah([r]);
+    sesi.ubah(s, { status: 'selesai' });
+    return hasilPublik_(r, paket.nama_paket);
+  });
+}
+
+/** TWK/TIU: poin tersimpan 5 untuk kunci dan 0 untuk lainnya. TKP: 1-5. Kosong = 0. */
+function hitungSkor_(soal, jawaban, paket) {
+  var masuk = jawaban && typeof jawaban === 'object' ? jawaban : {};
+  var n = { TWK: 0, TIU: 0, TKP: 0, jawaban: {} };
+  soal.forEach(function (q) {
+    var h = punya_(masuk, q.question_id) ? String(masuk[q.question_id]).toLowerCase() : '';
+    if (HURUF.indexOf(h) < 0) return;
+    n[q.kategori] += angka_(q['poin_' + h]);
+    n.jawaban[q.question_id] = h.toUpperCase();
+  });
+  n.lulus = n.TWK >= angka_(paket.passing_twk) && n.TIU >= angka_(paket.passing_tiu) && n.TKP >= angka_(paket.passing_tkp);
+  return n;
+}
+
+function soalPaket_(packageId) {
+  return tabel_('Questions').semua().filter(function (q) {
+    return q.package_id === packageId && KATEGORI.indexOf(q.kategori) >= 0;
+  }).sort(function (a, b) {
+    return KATEGORI.indexOf(a.kategori) - KATEGORI.indexOf(b.kategori) || a._baris - b._baris;
+  });
+}
+
+function soalTanpaKunci_(q) {
+  return {
+    question_id: q.question_id, kategori: q.kategori, pertanyaan: q.pertanyaan, gambar_url: q.gambar_url,
+    opsi: { A: q.opsi_a, B: q.opsi_b, C: q.opsi_c, D: q.opsi_d, E: q.opsi_e }
+  };
+}
+
+function hasilPublik_(r, namaPaket) {
+  return {
+    result_id: r.result_id, nama: r.nama, nama_paket: namaPaket || '',
+    skor_twk: angka_(r.skor_twk), skor_tiu: angka_(r.skor_tiu), skor_tkp: angka_(r.skor_tkp), total_skor: angka_(r.total_skor),
+    status_lulus: r.status_lulus, waktu_selesai: r.waktu_selesai
+  };
+}
+
+function tokenUjian_(b) {
+  var t = String(b.access_token || '');
+  if (!/^[a-f0-9]{48}$/.test(t)) gagal_('TOKEN', 'Link ujian tidak valid.');
+  return t;
+}
+
+// ============================================================================
+// ADMIN
+// ============================================================================
+
+function adminSimpanPaket_(b) {
+  var p = b.paket || {};
+  var data = {
+    nama_paket: teks_(p.nama_paket, 'Nama paket', 3, 100),
+    tipe: pilih_(p.tipe, ['guest', 'member'], 'Tipe'),
+    harga: bulat_(p.harga, 'Harga', 1, 100000000),
+    jumlah_kuota: bulat_(p.jumlah_kuota, 'Jumlah kuota', 1, 1000),
+    durasi_menit: bulat_(p.durasi_menit, 'Durasi', 1, 600),
+    passing_twk: bulat_(p.passing_twk, 'Passing TWK', 0, 1000),
+    passing_tiu: bulat_(p.passing_tiu, 'Passing TIU', 0, 1000),
+    passing_tkp: bulat_(p.passing_tkp, 'Passing TKP', 0, 1000),
+    status: pilih_(p.status, ['aktif', 'nonaktif'], 'Status')
+  };
+  return denganKunci_(function () {
+    var t = tabel_('Packages');
+    if (p.package_id) {
+      var lama = t.cari('package_id', p.package_id);
+      if (!lama) gagal_('PAKET', 'Paket tidak ditemukan.');
+      t.ubah(lama, data);
+      return { package_id: lama.package_id };
+    }
+    data.package_id = 'PKT-' + acak_(8);
+    t.tambah([data]);
+    return { package_id: data.package_id };
+  });
+}
+
+function adminTransaksi_() {
+  return tabel_('Transactions').semua().reverse().slice(0, 500).map(function (t) {
+    var o = bersih_(t);
+    delete o.snap_token;
+    return o;
+  });
+}
+
+function adminSinkronTransaksi_(b) {
+  var id = String(b.order_id || '');
+  if (!tabel_('Transactions').cari('order_id', id)) gagal_('TRANSAKSI', 'Transaksi tidak ditemukan.');
+  sinkronkan_(id);
+  return { status: tabel_('Transactions').cari('order_id', id).status };
+}
+
+function adminHasil_() {
+  var nama = petaNamaPaket_();
+  return tabel_('Results').semua().reverse().slice(0, 1000).map(function (r) {
+    return hasilPublik_(r, nama[r.package_id]);
+  });
+}
+
+function adminSoal_(b) { return soalPaket_(String(b.package_id || '')).map(bersih_); }
+
+/**
+ * Input satuan maupun massal. Bentuk tiap soal:
+ *   TWK/TIU: {kategori, pertanyaan, opsi:{A..E}, kunci:'B', pembahasan?, gambar_url?}
+ *   TKP    : {kategori, pertanyaan, opsi:{A..E}, poin:{A..E: 1-5}, pembahasan?, gambar_url?}
+ * Kalau ada satu saja yang salah, tidak ada yang disimpan.
+ */
+function adminImportSoal_(b) {
+  var daftar = b.soal;
+  if (!Array.isArray(daftar) || !daftar.length) gagal_('INPUT', 'Tidak ada soal untuk disimpan.');
+  if (daftar.length > KONFIG.MAKS_IMPORT) gagal_('INPUT', 'Maksimal ' + KONFIG.MAKS_IMPORT + ' soal sekali import.');
+  var salah = [];
+  var baris = daftar.map(function (s, i) {
+    try {
+      return soalKeBaris_(s);
+    } catch (err) {
+      if (!err.kode) throw err;
+      salah.push('Soal ' + (i + 1) + ': ' + err.message);
+    }
+  });
+  if (salah.length) gagal_('SOAL', salah.slice(0, 20).join('\n'));
+  return denganKunci_(function () {
+    if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
+    baris.forEach(function (r) {
+      r.question_id = 'Q' + acak_(12);
+      r.package_id = b.package_id;
+    });
+    tabel_('Questions').tambah(baris);
+    return { tersimpan: baris.length };
+  });
+}
+
+function adminUbahSoal_(b) {
+  var data = soalKeBaris_(b.soal);
+  return denganKunci_(function () {
+    var t = tabel_('Questions');
+    var q = t.cari('question_id', b.question_id);
+    if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
+    t.ubah(q, data);
+    return { question_id: q.question_id };
+  });
+}
+
+function adminHapusSoal_(b) {
+  return denganKunci_(function () {
+    var t = tabel_('Questions');
+    var q = t.cari('question_id', b.question_id);
+    if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
+    t.hapus(q);
+    return { terhapus: 1 };
+  });
+}
+
+function soalKeBaris_(s) {
+  s = s || {};
+  var r = {
+    kategori: pilih_(s.kategori, KATEGORI, 'Kategori'),
+    pertanyaan: teks_(s.pertanyaan, 'Pertanyaan', 1, 10000),
+    gambar_url: teks_(s.gambar_url, 'URL gambar', 0, 1000),
+    pembahasan: teks_(s.pembahasan, 'Pembahasan', 0, 10000)
+  };
+  if (r.gambar_url && !/^https:\/\//i.test(r.gambar_url)) gagal_('INPUT', 'URL gambar harus diawali https://');
+  var kunci = String(s.kunci || '').toLowerCase();
+  if (r.kategori !== 'TKP' && HURUF.indexOf(kunci) < 0) gagal_('INPUT', 'Kunci jawaban harus A sampai E.');
+  HURUF.forEach(function (h) {
+    var H = h.toUpperCase();
+    r['opsi_' + h] = teks_((s.opsi || {})[H], 'Opsi ' + H, 1, 5000);
+    r['poin_' + h] = r.kategori === 'TKP' ? bulat_((s.poin || {})[H], 'Bobot opsi ' + H, 1, 5) : (h === kunci ? 5 : 0);
+  });
+  return r;
+}
+
+// ============================================================================
+// AKSES DATA
+// ============================================================================
+
+var database_ = null; // dibuka sekali per request, openById cukup lambat
+
+function bukaDatabase_() {
+  if (!database_) database_ = SPREADSHEET_ID ? SpreadsheetApp.openById(SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+  return database_;
+}
+
+/** Satu-satunya jalan baca/tulis sheet. ubah() dan hapus() hanya boleh di dalam denganKunci_. */
+function tabel_(nama) {
+  var sheet = bukaDatabase_().getSheetByName(nama);
+  if (!sheet) throw new Error('Tab ' + nama + ' belum ada. Jalankan setupDatabase().');
+  var kolom = SKEMA[nama];
+
+  function semua() {
+    var n = sheet.getLastRow() - 1;
+    if (n < 1) return [];
+    return sheet.getRange(2, 1, n, kolom.length).getValues().map(function (nilai, i) {
+      var o = { _baris: i + 2 };
+      kolom.forEach(function (k, j) {
+        var v = nilai[j];
+        o[k] = v instanceof Date ? iso_(v) : (typeof v === 'number' ? String(v) : String(v).trim());
+      });
+      return o;
+    }).filter(function (o) { return o[kolom[0]] !== ''; });
+  }
+
+  return {
+    semua: semua,
+    cari: function (k, v) {
+      if (v === undefined || v === null || v === '') return null;
+      v = String(v);
+      return semua().filter(function (o) { return o[k] === v; })[0] || null;
+    },
+    tambah: function (daftar) {
+      var isi = daftar.map(function (o) { return kolom.map(function (k) { return sel_(o[k]); }); });
+      sheet.getRange(sheet.getLastRow() + 1, 1, isi.length, kolom.length).setValues(isi);
+    },
+    ubah: function (o, perubahan) {
+      Object.keys(perubahan).forEach(function (k) { o[k] = perubahan[k]; });
+      sheet.getRange(o._baris, 1, 1, kolom.length).setValues([kolom.map(function (k) {
+        return sel_(KOLOM_ANGKA[k] && o[k] !== '' ? Number(o[k]) : o[k]);
+      })]);
+    },
+    hapus: function (o) { sheet.deleteRow(o._baris); }
+  };
+}
+
+var KOLOM_ANGKA = {};
+['kuota_tryout', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'amount',
+  'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor'].forEach(function (k) { KOLOM_ANGKA[k] = true; });
+
+/**
+ * Teks diberi awalan apostrof supaya disimpan apa adanya. Tanpa ini "=IMPORTXML(..)"
+ * dari input user jadi rumus, "0812.." kehilangan nol, dan opsi "1/2" jadi tanggal.
+ */
+function sel_(v) {
+  if (v === undefined || v === null || v === '') return '';
+  return typeof v === 'number' ? v : "'" + v;
+}
+
+function denganKunci_(fn) {
+  var kunci = LockService.getScriptLock();
+  if (!kunci.tryLock(20000)) gagal_('SIBUK', 'Server sedang ramai. Coba lagi beberapa detik.');
+  try {
+    var hasil = fn();
+    SpreadsheetApp.flush(); // tulis dulu sebelum kunci dilepas
+    return hasil;
+  } finally {
+    kunci.releaseLock();
+  }
+}
+
+// ============================================================================
+// TOKEN & PASSWORD
+// ============================================================================
+
+function buatToken_(sub, peran, jam) {
+  var isi = Utilities.base64EncodeWebSafe(JSON.stringify({ sub: sub, peran: peran, exp: Date.now() + jam * 3600000 }));
+  return isi + '.' + hmac_(isi, wajibProp_('TOKEN_SECRET'));
+}
+
+function bacaToken_(token, peran) {
+  var b = String(token || '').split('.');
+  if (b.length === 2 && samaAman_(b[1], hmac_(b[0], wajibProp_('TOKEN_SECRET')))) {
+    var isi = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(b[0])).getDataAsString());
+    if (isi.peran === peran && isi.exp > Date.now()) return isi.sub;
+  }
+  gagal_('LOGIN', 'Sesi berakhir. Silakan login lagi.');
+}
+
+function hashSandi_(sandi, garam) {
+  garam = garam || acak_(32);
+  var kunci = Utilities.newBlob(garam + wajibProp_('PASSWORD_PEPPER')).getBytes();
+  var h = Utilities.newBlob(sandi).getBytes();
+  for (var i = 0; i < KONFIG.ITERASI_HASH; i++) h = Utilities.computeHmacSha256Signature(h, kunci);
+  return 'v1$' + garam + '$' + hex_(h);
+}
+
+function cocokSandi_(sandi, tersimpan) {
+  var b = String(tersimpan).split('$');
+  return b.length === 3 && samaAman_(hashSandi_(sandi, b[1]), tersimpan);
+}
+
+function batasiLogin_(siapa, coba) {
+  var cache = CacheService.getScriptCache();
+  var kunci = 'gagal:' + hmac_(siapa, 'login');
+  var n = Number(cache.get(kunci) || 0);
+  if (n >= KONFIG.MAKS_GAGAL_LOGIN) gagal_('BLOKIR', 'Terlalu banyak percobaan gagal. Coba lagi 15 menit lagi.');
+  var hasil = coba();
+  if (!hasil) {
+    cache.put(kunci, String(n + 1), KONFIG.BLOKIR_LOGIN_DETIK);
+    gagal_('LOGIN', 'Email/username atau password salah.');
+  }
+  cache.remove(kunci);
+  return hasil;
+}
+
+function hmac_(teks, kunci) { return hex_(Utilities.computeHmacSha256Signature(teks, kunci)); }
+
+function hex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+/** Hex acak sepanjang n karakter, bersumber dari UUID v4. */
+function acak_(n) {
+  var bahan = '';
+  for (var i = 0; i < 4; i++) bahan += Utilities.getUuid();
+  return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, bahan, Utilities.Charset.UTF_8)).slice(0, n);
+}
+
+function samaAman_(a, b) {
+  a = String(a); b = String(b);
+  var beda = a.length ^ b.length;
+  for (var i = 0; i < a.length; i++) beda |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0);
+  return beda === 0;
+}
+
+// ============================================================================
+// VALIDASI & UTILITAS
+// ============================================================================
+
+function gagal_(kode, pesan) {
+  var e = new Error(pesan);
+  e.kode = kode;
+  throw e;
+}
+
+function teks_(v, label, min, maks) {
+  var s = v === undefined || v === null ? '' : String(v).trim();
+  if (s.length < min) gagal_('INPUT', label + (min > 1 ? ' minimal ' + min + ' karakter.' : ' wajib diisi.'));
+  if (s.length > maks) gagal_('INPUT', label + ' terlalu panjang.');
+  return s;
+}
+
+function email_(v, wajib) {
+  var s = teks_(v, 'Email', wajib ? 1 : 0, 150).toLowerCase();
+  if (s && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) gagal_('INPUT', 'Format email salah.');
+  return s;
+}
+
+function wa_(v) {
+  var s = String(v || '').replace(/[\s\-().]/g, '');
+  if (s && !/^\+?\d{9,15}$/.test(s)) gagal_('INPUT', 'Format nomor WhatsApp salah.');
+  return s;
+}
+
+function bulat_(v, label, min, maks) {
+  var n = v === '' || v === null || v === undefined ? NaN : Number(v);
+  if (n % 1 !== 0 || n < min || n > maks) gagal_('INPUT', label + ' harus angka bulat ' + min + ' sampai ' + maks + '.');
+  return n;
+}
+
+function pilih_(v, daftar, label) {
+  if (daftar.indexOf(v) < 0) gagal_('INPUT', label + ' harus salah satu dari: ' + daftar.join(', ') + '.');
+  return v;
+}
+
+function angka_(v) { return Number(v) || 0; }
+function aktif_(p) { return String(p.status).toLowerCase() === 'aktif'; }
+function punya_(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+
+function wajibProp_(k) {
+  var v = prop_(k);
+  if (!v) throw new Error('Script Property ' + k + ' belum diisi.');
+  return v;
+}
+
+function iso_(d) { return Utilities.formatDate(d, KONFIG.ZONA, "yyyy-MM-dd'T'HH:mm:ssXXX"); }
+
+function bersih_(o) {
+  var c = {};
+  Object.keys(o).forEach(function (k) {
+    if (k !== '_baris') c[k] = KOLOM_ANGKA[k] ? angka_(o[k]) : o[k];
+  });
+  return c;
+}
+
+function petaNamaPaket_() {
+  var m = {};
+  tabel_('Packages').semua().forEach(function (p) { m[p.package_id] = p.nama_paket; });
+  return m;
+}
