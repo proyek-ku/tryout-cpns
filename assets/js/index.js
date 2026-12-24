@@ -38,8 +38,11 @@ function gambarPaket() {
   isi('daftarKuis', paket.filter(p => p.tipe === 'guest' && p.harga === 0).map(p => baris(p.nama_paket, siap(p) ? rincian(p) : 'Soal sedang kami siapkan', 'Gratis',
     el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Kerjakan' : 'Segera hadir'))), 'Saat ini belum ada kuis yang dibuka.');
   $('isiMember').hidden = !adaSoal;
-  $('isiMember').textContent = 'Tryout yang dapat Anda kerjakan: ' + ujian.map(p => `${p.nama_paket} (${p.jumlah_soal} soal, ${p.durasi_menit} menit)`).join('; ') + '.';
-  isi('daftarPaket', paket.filter(p => p.tipe === 'member').map(p => baris(p.nama_paket, [ikon('kuota'), `${p.jumlah_kuota} kali tryout`, ...(p.jumlah_kuota > 1 ? [ikon('bayar'), `${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout`] : [])], rupiah(p.harga),
+  const isiUjian = p => `${p.jumlah_soal} soal dalam ${p.durasi_menit} menit`, seragam = ujian.every(p => isiUjian(p) === isiUjian(ujian[0]));
+  $('isiMember').textContent = !adaSoal ? '' : seragam && ujian.length > 1
+    ? `Tersedia ${ujian.length} tryout dengan soal berbeda, masing-masing ${isiUjian(ujian[0])}.`
+    : 'Tryout yang dapat Anda kerjakan: ' + ujian.map(p => `${p.nama_paket} (${isiUjian(p)})`).join('; ') + '.';
+  isi('daftarPaket', paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota).map(p => baris(p.nama_paket, [ikon('kuota'), `${p.jumlah_kuota} kali tryout`, ...(p.jumlah_kuota > 1 ? [ikon('bayar'), `${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout`] : [])], rupiah(p.harga),
     el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'))), 'Saat ini belum ada paket yang dibuka.');
   // Kuis lama yang sudah dimulai member tetap muncul sampai waktunya habis.
   if (profil) isi('daftarMulai', paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p))).map(p => baris(p.nama_paket, rincian(p), '',

@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=5#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=6#' + nama }));
   return s;
 }
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
