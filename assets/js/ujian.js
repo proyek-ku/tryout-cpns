@@ -224,14 +224,14 @@ function tampilHasil(h) {
 /** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau QRIS belum dipasang admin. */
 function dukungan() {
   const kotak = el('section', { class: 'dukungan', hidden: true, 'aria-labelledby': 'judulDukungan' });
-  API.panggil('qris').then(({ gambar }) => {
+  ambilQris().then(({ gambar, unduh }) => {
     if (!gambar) return;
     kotak.append(
       el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),
       el('p', {}, 'Kuis ini gratis. Kalau terasa bermanfaat, dukunganmu dipakai untuk membuat soal baru. Berapa pun boleh, tidak membayar juga tidak apa-apa.'),
-      el('img', { class: 'gambar-qris', src: gambar, alt: 'Kode QRIS untuk dukungan' }),
+      el('img', { class: 'gambar-qris', src: gambar, alt: 'Kode QRIS untuk dukungan', referrerpolicy: 'no-referrer' }),
       el('p', {}, 'Buka lewat HP? Unduh gambarnya, lalu pilih dari galeri di aplikasi bank atau e-wallet kamu.'),
-      el('a', { class: 'btn btn-garis', href: gambar, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
+      el('a', { class: 'btn btn-garis', href: unduh, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
     kotak.hidden = false;
   }).catch(() => { /* skor tetap tampil tanpa bagian dukungan */ });
   return kotak;

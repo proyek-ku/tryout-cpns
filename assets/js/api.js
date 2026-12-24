@@ -41,6 +41,13 @@ function el(tag, atribut = {}, ...isi) {
   e.append(...isi.filter(x => x != null && x !== false));
   return e;
 }
+/** QRIS bayar ikhlas: {gambar, unduh}. Dari Google Drive kalau diatur di config.js, selain itu dari panel admin. */
+async function ambilQris() {
+  const id = window.KONFIG.QRIS_DRIVE_ID;
+  if (id) return { gambar: `https://lh3.googleusercontent.com/d/${id}=w1200`, unduh: `https://drive.google.com/uc?export=download&id=${id}` };
+  const { gambar } = await API.panggil('qris');
+  return { gambar, unduh: gambar };
+}
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
 const tanggal = s => new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 // Token ditaruh setelah tanda # supaya tidak ikut terkirim ke server web atau header Referer.

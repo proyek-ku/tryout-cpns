@@ -69,8 +69,9 @@ const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket 
 
 const MUAT = {
   qris: () => isi('isiQris', async () => {
-    const { gambar } = await API.panggil('qris');
-    return gambar ? el('div', {}, el('p', {}, 'Yang tampil sekarang. Coba pindai dengan HP untuk memastikan nama dan QR-nya terbaca.'), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS yang tampil ke peserta' }))
+    const { gambar } = await ambilQris();
+    $('formQris').hidden = Boolean(window.KONFIG.QRIS_DRIVE_ID);
+    return gambar ? el('div', {}, el('p', {}, (window.KONFIG.QRIS_DRIVE_ID ? 'Gambar ini diambil dari Google Drive, file "QRIS Tryout CPNS.jpg". Untuk menggantinya, klik kanan file itu di Drive, pilih Kelola versi, lalu unggah gambar baru. ' : 'Yang tampil sekarang. ') + 'Coba pindai dengan HP untuk memastikan nama dan QR-nya terbaca.'), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS yang tampil ke peserta', referrerpolicy: 'no-referrer' }))
       : el('p', { class: 'kosong' }, 'Belum ada QRIS. Bagian bayar ikhlas tersembunyi sampai gambarnya dipasang.');
   }),
   paket: () => isi('isiPaket', async () => {
