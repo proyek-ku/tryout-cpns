@@ -38,27 +38,28 @@ const keDepan = () => tautan('Ke halaman depan', './', 'btn-garis');
 function panggil(action, isi) {
   let jam;
   const lewat = new Promise((_, tolak) => {
-    jam = setTimeout(() => tolak(Object.assign(new Error('Server terlalu lama menjawab.'), { kode: 'JARINGAN' })), BATAS_TUNGGU);
+    jam = setTimeout(() => tolak(Object.assign(new Error('Server terlalu lama merespons.'), { kode: 'JARINGAN' })), BATAS_TUNGGU);
   });
   return Promise.race([API.panggil(action, { access_token: token, ...isi }), lewat]).finally(() => clearTimeout(jam));
 }
 
 async function muat() {
-  pesan('Menyiapkan soal', 'Tunggu sebentar...');
+  pesan('Menyiapkan soal', 'Mohon tunggu sebentar...');
   let r;
   try {
     r = await panggil('muatUjian');
   } catch (e) {
     if (e.kode === 'TOKEN') return linkSalah();
-    return pesan('Soal belum bisa dibuka', e.message, tombol('Coba lagi', muat), keDepan());
+    return pesan('Soal belum dapat dibuka', e.message, tombol('Coba lagi', muat), keDepan());
   }
   if (r.selesai) return tampilHasil(r.hasil);
-  if (!r.soal.length) return pesan('Soal belum tersedia', 'Paket ini belum berisi soal. Hubungi admin.', keDepan());
+  if (!r.soal.length) return pesan('Soal belum tersedia', 'Paket ini belum berisi soal. Silakan hubungi admin.', keDepan());
   selisih = r.waktu_server - Date.now();
   data = r;
   // Perangkat tanpa jawaban tidak boleh otomatis mengirim lembar kosong: jawabannya mungkin ada di perangkat lain.
   if (sisa() <= 0 && !Object.keys(jawaban()).length) return waktuLewatTanpaJawaban();
   ubah({});
+  if (!history.state?.ujian) history.pushState({ ujian: true }, ''); // supaya tombol kembali bertanya dulu
   $('namaPeserta').textContent = r.nama;
   gambarNomor();
   layar('layarSoal');
@@ -67,10 +68,10 @@ async function muat() {
   hitungMundur();
 }
 function linkSalah() {
-  pesan('Link ujian tidak valid', 'Periksa lagi link yang kamu terima. Kalau baru membayar, buka ujian dari halaman depan.', keDepan());
+  pesan('Tautan ujian tidak valid', 'Silakan periksa kembali tautan yang Anda terima. Jika Anda baru saja membayar, buka ujian dari halaman depan.', keDepan());
 }
 function waktuLewatTanpaJawaban() {
-  pesan('Waktu ujian sudah habis', 'Tidak ada jawaban tersimpan di browser ini. Kalau kamu mengerjakan di perangkat atau browser lain, buka link ini di sana supaya jawabanmu terkirim.',
+  pesan('Waktu ujian sudah habis', 'Tidak ada jawaban yang tersimpan di browser ini. Jika Anda mengerjakannya di perangkat atau browser lain, buka tautan ini di sana agar jawaban Anda terkirim.',
     tombol('Kirim tanpa jawaban', kirim, 'btn-garis'), keDepan());
 }
 
@@ -78,7 +79,7 @@ function waktuLewatTanpaJawaban() {
 const sisa = () => data.waktu_batas - (Date.now() + selisih);
 function hitungMundur() {
   const detik = Math.max(0, Math.ceil(sisa() / 1000));
-  $('timer').textContent = [detik / 3600, detik / 60 % 60, detik % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+  $('angkaTimer').textContent = [detik / 3600, detik / 60 % 60, detik % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
   $('timer').classList.toggle('mepet', detik <= 300);
   const batas = [1, 5, 10].find(m => detik <= m * 60);
   if (batas < peringatan && detik) { peringatan = batas; $('kabarWaktu').textContent = `Sisa waktu kurang dari ${batas} menit.`; }
@@ -90,7 +91,7 @@ function tampilSoal(i) {
   i = Math.min(Math.max(i, 0), data.soal.length - 1);
   const q = data.soal[i];
   ubah({ posisi: i });
-  $('kategoriAktif').textContent = `${q.kategori}, ${data.nama_paket}`;
+  $('kategoriAktif').replaceChildren(ikon(q.kategori.toLowerCase()), `${q.kategori}, ${data.nama_paket}`);
   $('judulSoal').textContent = `Soal ${i + 1} dari ${data.soal.length}`;
   $('teksSoal').textContent = q.pertanyaan;
   $('gambarSoal').replaceChildren(...(/^https:\/\//i.test(q.gambar_url) ? [gambar(q.gambar_url)] : []));
@@ -99,12 +100,12 @@ function tampilSoal(i) {
       el('input', { type: 'radio', class: 'visually-hidden', name: 'opsi', value: h, checked: jawaban()[q.question_id] === h, onchange: () => pilih(q, h) }),
       el('span', { class: 'bulat' }, h), el('span', { class: 'teks' }, teks))));
   $('btnSebelum').disabled = i === 0;
-  $('btnLanjut').textContent = i === data.soal.length - 1 ? 'Simpan dan selesai' : 'Simpan dan lanjutkan';
+  $('btnLanjut').textContent = i === data.soal.length - 1 ? 'Selesai' : 'Lanjut';
   segarkan();
 }
 function gambar(url) {
   const g = el('img', { src: url, alt: 'Gambar soal' });
-  g.onerror = () => g.replaceWith(el('p', { class: 'salah mb-3' }, 'Gambar gagal dimuat. ', tombol('Muat ulang gambar', () => $('gambarSoal').replaceChildren(gambar(url)), 'btn-garis')));
+  g.onerror = () => g.replaceWith(el('p', { class: 'salah mb-3' }, 'Gambar tidak dapat dimuat. ', tombol('Muat ulang gambar', () => $('gambarSoal').replaceChildren(gambar(url)), 'btn-garis')));
   return g;
 }
 function pilih(q, h) {
@@ -113,7 +114,7 @@ function pilih(q, h) {
 }
 function pindah(i) {
   tampilSoal(i);
-  bukaNav(false);
+  panel().hide();
   $('judulSoal').focus({ preventScroll: true });
   scrollTo(0, 0);
 }
@@ -152,20 +153,19 @@ function segarkan() {
   const n = hitung();
   $('keterangan').replaceChildren(...[['hijau', 'Sudah dijawab', n.hijau], ['kuning', 'Ragu-ragu', n.kuning], ['', 'Belum dijawab', n.putih]]
     .map(([warna, teks, jumlah]) => el('li', {}, el('span', { class: 'nomor contoh ' + warna, 'aria-hidden': 'true' }), `${teks}: ${jumlah}`)));
-  $('btnNav').textContent = `Daftar soal (${data.soal.length - n.kosong} dari ${data.soal.length} dijawab)`;
+  $('teksNav').textContent = 'Daftar soal';
+  $('btnNav').setAttribute('aria-label', `Daftar soal, ${data.soal.length - n.kosong} dari ${data.soal.length} sudah dijawab`);
 }
-function bukaNav(buka) {
-  $('isiNav').classList.toggle('buka', buka);
-  $('btnNav').setAttribute('aria-expanded', String(buka));
-}
+const panel = () => bootstrap.Offcanvas.getOrCreateInstance($('panelNav'));
 
 // ---------- kirim ----------
 const modalSelesai = () => bootstrap.Modal.getOrCreateInstance($('modalSelesai'));
+const modalKeluar = () => bootstrap.Modal.getOrCreateInstance($('modalKeluar'));
 function konfirmasi() {
   const n = hitung();
   $('isiSelesai').textContent = n.kosong || n.ragu
-    ? `Masih ada ${n.kosong} soal kosong dan ${n.ragu} soal ragu-ragu.`
-    : `Semua ${data.soal.length} soal sudah dijawab dan tidak ada yang ragu-ragu.`;
+    ? `Masih ada ${n.kosong} soal yang belum dijawab dan ${n.ragu} soal yang ditandai ragu-ragu.`
+    : `Semua ${data.soal.length} soal sudah dijawab dan tidak ada yang ditandai ragu-ragu.`;
   modalSelesai().show();
 }
 /** Mengirim sampai server memberi jawaban pasti. Kirim ulang aman: server tidak menilai dua kali. */
@@ -174,16 +174,18 @@ async function kirim() {
   mengirim = true;
   clearInterval(detak);
   modalSelesai().hide();
+  modalKeluar().hide();
+  panel().hide();
   ubah({ kirim: true }); // refresh di tahap ini melanjutkan pengiriman, bukan membuka soal lagi
   for (let ke = 0; ; ke++) {
-    pesan('Mengirim jawaban', 'Jangan tutup halaman ini sampai skor muncul.');
+    pesan('Mengirim jawaban', 'Mohon tidak menutup halaman ini sampai skor Anda tampil.');
     try {
       return tampilHasil((await panggil('selesaiUjian', { jawaban: jawaban() })));
     } catch (e) {
       if (e.kode === 'WAKTU') {
-        return pesan('Jawaban tidak bisa dinilai lagi', ['Batas pengiriman, 15 menit setelah waktu ujian habis, sudah lewat.', 'Jawabanmu masih tersimpan di browser ini. Hubungi admin dan jangan hapus data browser.'], keDepan());
+        return pesan('Jawaban tidak dapat dinilai lagi', ['Batas pengiriman, yaitu 15 menit setelah waktu ujian habis, sudah lewat.', 'Jawaban Anda masih tersimpan di browser ini. Silakan hubungi admin dan mohon tidak menghapus data browser.'], keDepan());
       }
-      if (!['JARINGAN', 'SIBUK', 'SERVER'].includes(e.kode)) return pesan('Jawaban belum terkirim', [e.message, 'Jawabanmu masih tersimpan di browser ini.'], keDepan());
+      if (!['JARINGAN', 'SIBUK', 'SERVER'].includes(e.kode)) return pesan('Jawaban belum terkirim', [e.message, 'Jawaban Anda masih tersimpan di browser ini.'], keDepan());
       await tungguUlang(e.message, JEDA_ULANG[Math.min(ke, JEDA_ULANG.length - 1)]);
     }
   }
@@ -194,7 +196,7 @@ function tungguUlang(sebab, detik) {
     const lanjut = () => { clearTimeout(jam); removeEventListener('online', lanjut); ok(); };
     const jam = setTimeout(lanjut, detik * 1000);
     addEventListener('online', lanjut);
-    pesan('Jawaban belum terkirim', [sebab, `Jawabanmu aman di browser ini. Dicoba lagi otomatis dalam ${detik} detik.`], tombol('Coba sekarang', lanjut));
+    pesan('Jawaban belum terkirim', [sebab, `Jawaban Anda tersimpan aman di browser ini. Pengiriman dicoba kembali secara otomatis dalam ${detik} detik.`], tombol('Coba sekarang', lanjut));
   });
 }
 
@@ -216,10 +218,10 @@ function tampilHasil(h) {
     el('p', { id: 'statusLulus', class: 'status-lulus ' + (h.status_lulus === 'Lulus' ? 'lulus' : 'gagal') }, h.status_lulus),
     el('table', { class: 'table hasil-skor' }, el('caption', { class: 'visually-hidden' }, 'Skor per kategori'), el('tbody', {},
       barisSkor('TWK', h.skor_twk), barisSkor('TIU', h.skor_tiu), barisSkor('TKP', h.skor_tkp), barisSkor('Total', h.total_skor, 'total'))),
-    member ? 'Pembahasan setiap soal ada di riwayat skor pada dashboard kamu.'
-      : 'Simpan link ujian ini kalau mau melihat skormu lagi. Member bisa membaca pembahasan setiap soal dan melihat riwayat skor.',
+    member ? 'Pembahasan setiap soal tersedia pada riwayat skor di dashboard Anda.'
+      : 'Simpan tautan ujian ini jika Anda ingin melihat skor ini kembali. Member dapat membaca pembahasan setiap soal dan melihat riwayat skor.',
     ...(ikhlas ? [dukungan()] : [])
-  ], ...(member ? [tautan('Buka dashboard', './')] : [tautan('Lihat paket member', './#paket'), tombol('Salin link ujian', salinLink, 'btn-garis')]));
+  ], ...(member ? [tautan('Buka dashboard', './')] : [tautan('Lihat paket member', './#paket'), tombol('Salin tautan ujian', salinLink, 'btn-garis')]));
 }
 /** Dukungan sukarela lewat QRIS pemilik. Tidak dicek sistem dan tidak memengaruhi akses. Tersembunyi kalau QRIS belum dipasang admin. */
 function dukungan() {
@@ -227,10 +229,10 @@ function dukungan() {
   API.panggil('qris').then(({ gambar, unduh }) => {
     if (!gambar) return;
     kotak.append(
-      el('h2', { id: 'judulDukungan', class: 'h4' }, 'Bayar seikhlasnya'),
-      el('p', {}, 'Kuis ini gratis. Kalau terasa bermanfaat, dukunganmu dipakai untuk membuat soal baru. Berapa pun boleh, tidak membayar juga tidak apa-apa.'),
+      el('h2', { id: 'judulDukungan', class: 'h4' }, ikon('bayar'), 'Dukung kami seikhlasnya'),
+      el('p', {}, 'Kuis ini gratis untuk semua orang. Jika bermanfaat, Anda dapat memberikan dukungan dengan nominal berapa pun melalui QRIS berikut. Dukungan ini bersifat sukarela dan tidak memengaruhi hasil Anda.'),
       el('img', { class: 'gambar-qris', src: gambar, alt: 'Kode QRIS untuk dukungan', referrerpolicy: 'no-referrer' }),
-      el('p', {}, 'Buka lewat HP? Unduh gambarnya, lalu pilih dari galeri di aplikasi bank atau e-wallet kamu.'),
+      el('p', {}, 'Jika Anda menggunakan ponsel, unduh gambar ini, lalu pilih dari galeri di aplikasi bank atau dompet digital Anda.'),
       el('a', { class: 'btn btn-garis', href: unduh, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
     kotak.hidden = false;
   }).catch(() => { /* skor tetap tampil tanpa bagian dukungan */ });
@@ -250,10 +252,28 @@ $('btnRagu').onclick = () => {
   ubah({ ragu: { ...ragu(), [id]: !ragu()[id] } });
   segarkan();
 };
-$('btnNav').onclick = () => bukaNav(!$('isiNav').classList.contains('buka'));
-$('btnSelesai').onclick = konfirmasi;
+$('btnNav').onclick = () => panel().show();
+// Panel ditutup dulu, baru dialog dibuka, supaya keduanya tidak berebut fokus.
+$('btnSelesai').onclick = () => {
+  if (!$('panelNav').classList.contains('show')) return konfirmasi();
+  $('panelNav').addEventListener('hidden.bs.offcanvas', () => { if (!mengirim) konfirmasi(); }, { once: true });
+  panel().hide();
+};
+$('panelNav').addEventListener('hidden.bs.offcanvas', () => { if (document.activeElement === document.body) $('btnNav').focus({ preventScroll: true }); });
 $('btnKirim').onclick = kirim;
 addEventListener('hashchange', () => location.reload());
+/** Tombol kembali Android: menutup panel atau dialog yang terbuka, lalu bertanya sebelum keluar dari ujian. */
+addEventListener('popstate', () => {
+  if (location.hash.slice(1) !== token || history.state?.ujian) return;
+  if (!data || mengirim) return history.back(); // tidak sedang mengerjakan, jadi langsung keluar
+  history.pushState({ ujian: true }, '');
+  const terbuka = document.querySelector('.modal.show');
+  if ($('panelNav').classList.contains('show')) panel().hide();
+  else if (terbuka) bootstrap.Modal.getInstance(terbuka).hide();
+  else modalKeluar().show();
+});
+// Salinan halaman dari memori browser bisa berisi jawaban lama, yang akan menimpa jawaban terbaru.
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 // Ujian yang sama terbuka di dua tab: ikuti perubahan terakhir supaya jawaban tidak saling menimpa.
 addEventListener('storage', e => {
   if (e.key !== 'tryout.' + KUNCI || !e.newValue || !data || mengirim) return;

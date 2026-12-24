@@ -9,8 +9,10 @@ tryout-cpns/
 ├── index.html              landing: kuis gratis, paket member, login, dashboard member
 ├── ujian.html              antarmuka CAT, spesifikasi di docs/ujian.md
 ├── admin.html              panel admin + import soal massal
+├── manifest.webmanifest    supaya bisa dipasang ke layar utama Android
 ├── assets/
 │   ├── css/style.css
+│   ├── img/                logo.svg, ikon.svg (satu set ikon), dan PNG untuk layar utama
 │   └── js/
 │       ├── config.js       URL Web App + Client Key Midtrans (boleh publik)
 │       ├── api.js          satu pintu ke backend
@@ -23,11 +25,15 @@ tryout-cpns/
 ├── apps-script/            disalin ke Apps Script, tidak dipakai GitHub Pages
 │   ├── Code.gs
 │   └── appsscript.json
-└── tests/                  tes backend: node --test tests/backend.test.js tests/parser.test.js
+└── tests/                  tes backend: node --test tests/*.test.js
                             coba lokal: node tests/server.js lalu buka http://localhost:8080
 ```
 
 Jangan pernah menaruh Server Key Midtrans atau password admin di repo ini. Tempatnya di Script Properties.
+
+Alamat halaman tidak memakai ekstensi: `./`, `./ujian`, dan `./admin`. Alamat lama berakhiran `.html` tetap bisa dibuka.
+
+PNG di `assets/img/` dibuat dari `logo.svg` versi putih di atas `#1d4e9e`. Kalau logonya berubah, buat ulang ketiganya dengan ukuran yang sama. Di versi maskable, logo harus tetap di dalam lingkaran 80% dari lebar gambar.
 
 ## Jenis paket
 

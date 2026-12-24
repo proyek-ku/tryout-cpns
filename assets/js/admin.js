@@ -186,7 +186,7 @@ function gambarOpsi(o) {
     const teks = el('input', { class: 'form-control', 'aria-label': 'Opsi ' + h, 'data-teks': h });
     teks.value = o[h].teks;
     const nilai = tkp ? el('input', { class: 'form-control', type: 'number', min: 1, max: 5, 'aria-label': 'Bobot opsi ' + h, 'data-poin': h })
-      : el('input', { type: 'radio', name: 'kunci', value: h, 'aria-label': 'Kunci ' + h });
+      : el('input', { class: 'form-check-input', type: 'radio', name: 'kunci', value: h, 'aria-label': 'Kunci ' + h });
     if (tkp) nilai.value = o[h].poin >= 1 && o[h].poin <= 5 ? o[h].poin : ''; else nilai.checked = Number(o[h].poin) === 5;
     return el('div', { class: 'opsi-edit' }, el('strong', {}, h), teks, nilai);
   }));
@@ -357,7 +357,7 @@ async function sinkron(t) {
   } catch (e) { kabar(e.message); }
 }
 async function salinLink(t, tombol) {
-  const url = new URL('ujian.html#' + t.access_token, location.href).href;
+  const url = new URL('ujian#' + t.access_token, location.href).href;
   try { await navigator.clipboard.writeText(url); tombol.textContent = 'Tersalin'; } catch { kabar('Link ujian: ' + url); }
 }
 

@@ -2,19 +2,23 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tryout CPNS: latihan SKD dengan sistem CAT</title>
-<meta name="description" content="Latihan SKD CPNS dengan tampilan ujian CAT, timer, dan skor TWK, TIU, TKP langsung setelah selesai.">
+<meta name="description" content="Latihan SKD CPNS dengan tampilan ujian CAT, batas waktu, serta skor TWK, TIU, dan TKP yang langsung tampil setelah selesai.">
+<meta name="theme-color" content="#1d4e9e">
+<link rel="icon" href="assets/img/logo.svg?v=4" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/img/ikon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=3" rel="stylesheet">
+<link href="assets/css/style.css?v=4" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <a class="merek" href="./">Tryout CPNS</a>
+    <a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#logo"/></svg>Tryout CPNS</a>
     <nav class="d-flex align-items-center gap-2" aria-label="Akun">
       <span id="navNama" class="d-none d-sm-inline"></span>
       <button id="btnMasuk" class="btn btn-garis" type="button">Masuk</button>
@@ -31,16 +35,16 @@
     <div class="container">
       <div class="row g-4 g-lg-5 align-items-center">
         <div class="col-lg-5">
-          <h1>Kenali layar ujian SKD sebelum hari ujiannya.</h1>
-          <p class="lead">Kerjakan soal TWK, TIU, dan TKP dengan timer dan navigasi nomor seperti ujian CAT. Skor dan status passing grade keluar begitu kamu selesai.</p>
-          <a class="btn btn-utama btn-lg" href="#kuis">Pilih kuis</a>
+          <h1>Kenali ujian SKD sebelum hari pelaksanaannya.</h1>
+          <p class="lead">Kerjakan soal TWK, TIU, dan TKP dengan batas waktu dan daftar nomor seperti pada ujian CAT. Skor dan status kelulusan Anda tampil segera setelah selesai.</p>
+          <a class="btn btn-utama btn-lg" href="#kuis">Coba kuis gratis</a>
         </div>
         <div class="col-lg-7">
           <div class="cat" aria-label="Contoh soal TKP">
             <div class="cat-atas"><strong>Coba satu soal TKP</strong><span id="contohInfo">Belum dijawab</span></div>
-            <p class="cat-tanya">Rekan satu tim belum menyelesaikan bagiannya, padahal laporan harus dikirim sore ini. Bagianmu sendiri sudah selesai. Apa yang kamu lakukan?</p>
+            <p class="cat-tanya">Rekan satu tim belum menyelesaikan bagiannya, padahal laporan harus dikirim sore ini. Bagian Anda sendiri sudah selesai. Apa yang Anda lakukan?</p>
             <div id="contohOpsi" class="cat-opsi"></div>
-            <p id="contohHasil" class="cat-hasil" aria-live="polite">Pilih satu jawaban untuk melihat bobot poinnya.</p>
+            <p id="contohHasil" class="cat-hasil" aria-live="polite">Silakan pilih satu jawaban untuk melihat bobot poinnya.</p>
           </div>
         </div>
       </div>
@@ -51,7 +55,7 @@
     <div class="container">
       <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
         <div><h1 class="h2 mb-1" id="dashNama"></h1><p class="mb-0" id="dashPaket"></p></div>
-        <p class="kuota mb-0"><strong id="dashKuota">0</strong> kuota tryout</p>
+        <p class="kuota mb-0"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#kuota"/></svg><strong id="dashKuota">0</strong> kuota tryout</p>
       </div>
       <h2 class="h4">Mulai tryout</h2>
       <div id="daftarMulai" class="daftar mb-5"></div>
@@ -63,7 +67,7 @@
   <section id="kuis" class="bagian">
     <div class="container">
       <h2>Kuis gratis</h2>
-      <p>Bisa langsung dikerjakan tanpa akun. Setelah selesai, kamu boleh membayar seikhlasnya lewat QRIS.</p>
+      <p>Dapat langsung dikerjakan tanpa akun. Setelah selesai, Anda dapat memberikan dukungan seikhlasnya melalui QRIS.</p>
       <div id="daftarKuis" class="daftar"><p class="kosong">Memuat daftar kuis...</p></div>
     </div>
   </section>
@@ -71,7 +75,7 @@
   <section id="paket" class="bagian bagian-lembut">
     <div class="container">
       <h2>Paket member</h2>
-      <p>Perlu akun, jadi kamu diminta daftar atau masuk dulu sebelum membayar. Satu kuota dipakai untuk satu kali tryout khusus member, lengkap dengan riwayat skor dan pembahasan setiap soal.</p>
+      <p>Paket ini memerlukan akun, sehingga Anda akan diminta mendaftar atau masuk sebelum membayar. Satu kuota berlaku untuk satu kali tryout khusus member, lengkap dengan riwayat skor dan pembahasan setiap soal.</p>
       <p id="isiMember" hidden></p>
       <div id="daftarPaket" class="daftar"><p class="kosong">Memuat daftar paket...</p></div>
     </div>
@@ -83,12 +87,12 @@
       <table class="table nilai">
         <thead><tr><th scope="col">Bagian</th><th scope="col">Yang diuji</th><th scope="col">Poin</th></tr></thead>
         <tbody>
-          <tr><th scope="row">TWK</th><td>Wawasan kebangsaan</td><td>Benar 5, salah atau kosong 0</td></tr>
-          <tr><th scope="row">TIU</th><td>Kemampuan verbal, angka, dan figural</td><td>Benar 5, salah atau kosong 0</td></tr>
-          <tr><th scope="row">TKP</th><td>Karakteristik pribadi</td><td>Setiap pilihan bernilai 1 sampai 5, kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#twk"/></svg>TWK</th><td>Wawasan kebangsaan</td><td>Benar 5, salah atau kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#tiu"/></svg>TIU</th><td>Kemampuan verbal, angka, dan figural</td><td>Benar 5, salah atau kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#tkp"/></svg>TKP</th><td>Karakteristik pribadi</td><td>Setiap pilihan bernilai 1 sampai 5, kosong 0</td></tr>
         </tbody>
       </table>
-      <p class="mb-0">Dinyatakan lulus kalau nilai ketiga bagian mencapai passing grade masing-masing.</p>
+      <p class="mb-0">Anda dinyatakan lulus jika nilai ketiga bagian mencapai nilai ambang batas (passing grade) masing-masing.</p>
     </div>
   </section>
 </main>
@@ -99,10 +103,10 @@
   <div class="modal-dialog modal-dialog-centered"><form class="modal-content" id="formAkun" novalidate>
     <div class="modal-header"><h2 class="modal-title h4" id="judulAkun">Masuk</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
     <div class="modal-body">
-      <div class="khusus-daftar mb-3"><label class="form-label" for="akunNama">Nama lengkap</label><input class="form-control" id="akunNama" autocomplete="name" maxlength="100"></div>
-      <div class="mb-3"><label class="form-label" for="akunEmail">Email</label><input class="form-control" id="akunEmail" type="email" autocomplete="email" maxlength="150"></div>
-      <div class="khusus-daftar mb-3"><label class="form-label" for="akunWa">Nomor WhatsApp (opsional)</label><input class="form-control" id="akunWa" type="tel" autocomplete="tel"></div>
-      <div><label class="form-label" for="akunSandi">Password</label><input class="form-control" id="akunSandi" type="password" maxlength="128"><div class="form-text khusus-daftar">Minimal 8 karakter.</div></div>
+      <div class="khusus-daftar mb-3"><label class="form-label" for="akunNama">Nama lengkap</label><input class="form-control" id="akunNama" autocomplete="name" autocapitalize="words" maxlength="100"></div>
+      <div class="mb-3"><label class="form-label" for="akunEmail">Email</label><input class="form-control" id="akunEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="150"></div>
+      <div class="khusus-daftar mb-3"><label class="form-label" for="akunWa">Nomor WhatsApp (opsional)</label><input class="form-control" id="akunWa" type="tel" inputmode="tel" autocomplete="tel"></div>
+      <div><label class="form-label" for="akunSandi">Kata sandi</label><input class="form-control" id="akunSandi" type="password" enterkeyhint="go" maxlength="128"><div class="form-text khusus-daftar">Minimal 8 karakter.</div></div>
       <p class="salah" role="alert" hidden></p>
     </div>
     <div class="modal-footer justify-content-between"><button type="button" class="btn btn-link px-0" id="gantiMode"></button><button class="btn btn-utama" type="submit"></button></div>
@@ -113,9 +117,9 @@
   <div class="modal-dialog modal-dialog-centered"><form class="modal-content" id="formTamu" novalidate>
     <div class="modal-header"><h2 class="modal-title h4" id="judulTamu"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
     <div class="modal-body">
-      <div class="mb-3"><label class="form-label" for="tamuNama">Nama lengkap</label><input class="form-control" id="tamuNama" autocomplete="name" maxlength="100"></div>
-      <div class="mb-3"><label class="form-label" for="tamuWa">Nomor WhatsApp</label><input class="form-control" id="tamuWa" type="tel" autocomplete="tel"></div>
-      <div><label class="form-label" for="tamuEmail">Email</label><input class="form-control" id="tamuEmail" type="email" autocomplete="email" maxlength="150"><div class="form-text">Isi salah satu, WhatsApp atau email. Timer baru berjalan saat kamu membuka ujian.</div></div>
+      <div class="mb-3"><label class="form-label" for="tamuNama">Nama lengkap</label><input class="form-control" id="tamuNama" autocomplete="name" autocapitalize="words" maxlength="100"></div>
+      <div class="mb-3"><label class="form-label" for="tamuWa">Nomor WhatsApp</label><input class="form-control" id="tamuWa" type="tel" inputmode="tel" autocomplete="tel"></div>
+      <div><label class="form-label" for="tamuEmail">Email</label><input class="form-control" id="tamuEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" enterkeyhint="go" maxlength="150"><div class="form-text">Isi salah satu saja, nomor WhatsApp atau email. Waktu baru berjalan setelah Anda menekan "Mulai ujian".</div></div>
       <p class="salah" role="alert" hidden></p>
     </div>
     <div class="modal-footer"><button class="btn btn-utama" type="submit"></button></div>
@@ -138,8 +142,8 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=3"></script>
-<script src="assets/js/api.js?v=3"></script>
-<script src="assets/js/index.js?v=3"></script>
+<script src="assets/js/config.js?v=4"></script>
+<script src="assets/js/api.js?v=4"></script>
+<script src="assets/js/index.js?v=4"></script>
 </body>
 </html>

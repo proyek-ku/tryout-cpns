@@ -4,7 +4,7 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 ## Masuk
 
-- Token ada di URL setelah tanda pagar: `ujian.html#<48 karakter hex>`.
+- Token ada di URL setelah tanda pagar: `ujian#<48 karakter hex>`.
 - `API.panggil('muatUjian', { access_token })` mengembalikan salah satu:
   - `{ selesai: false, nama, nama_paket, waktu_batas, waktu_server, soal: [{ question_id, kategori, pertanyaan, gambar_url, opsi: {A..E} }] }`
   - `{ selesai: true, hasil }`, langsung tampilkan hasil
@@ -13,9 +13,11 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 ## Layar
 
-- Header: nama peserta, kategori aktif, timer mundur.
-- Satu soal per layar, tombol Sebelumnya, Ragu-ragu, Simpan dan lanjutkan.
-- Navigasi nomor: hijau sudah dijawab, kuning ragu-ragu, putih belum. Beri pembeda selain warna (misalnya label untuk pembaca layar). Di HP, navigasi bisa dibuka-tutup.
+- Header: logo, nama peserta, kategori aktif, timer mundur. Selalu menempel di atas.
+- Satu soal per layar, tombol Sebelumnya, Ragu-ragu, Lanjut. Di HP ketiganya menempel di bawah layar.
+- Opsi bisa diketuk di seluruh barisnya.
+- Navigasi nomor: hijau sudah dijawab, kuning ragu-ragu, putih belum. Beri pembeda selain warna (misalnya label untuk pembaca layar). Di HP, navigasi dibuka sebagai panel dari bawah lewat tombol "Daftar soal".
+- Tombol kembali Android menutup panel atau dialog yang terbuka. Kalau tidak ada yang terbuka, muncul pertanyaan sebelum keluar. Chrome Android melewati pertanyaan itu kalau layar belum disentuh sejak kembali terakhir ditekan, jadi jangan mengandalkannya untuk menyimpan jawaban.
 - `gambar_url` hanya ditampilkan kalau diawali `https://`.
 
 ## Timer dan simpan otomatis
@@ -37,5 +39,5 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 - Refresh di tengah ujian tidak menghilangkan jawaban dan tidak mengulang timer.
 - Alur penuh lolos di `node tests/server.js`: buka kuis gratis atau pakai kuota, kerjakan, kirim, skor tampil.
-- Tidak ada geser samping di layar 375px.
+- Tidak ada geser samping di layar 360px.
 - `UJIAN_SIAP` diubah ke `true`.

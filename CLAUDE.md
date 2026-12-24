@@ -45,14 +45,17 @@ Tipe paket (kolom `tipe` di `Packages`):
 - Balasan webhook memakai `HtmlService`. `ContentService` membalas 302, yang oleh Midtrans dianggap gagal.
 - Fetch ke Apps Script harus `Content-Type: text/plain`. Header lain memicu preflight yang tidak bisa dijawab.
 - Mengubah `Code.gs` di repo **tidak** mengubah backend. Andre harus menempelnya ke Apps Script, lalu Deploy > Manage deployments > Edit > New version supaya URL tetap. Beri tahu dia setiap kali ini perlu.
-- File di `assets/` dipanggil dengan `?v=N`. Naikkan N di ketiga HTML setiap kali JS atau CSS berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
+- File di `assets/` dipanggil dengan `?v=N`. Naikkan N di ketiga HTML dan di `ikon()` (`api.js`) setiap kali JS, CSS, atau SVG berubah. Tanpa itu, HTML baru bisa memakai JS lama dari cache dan halaman tampil kosong.
 - Cabang `guest` di `terapkanStatus_` dan `pantau()` (`index.js`) dipertahankan untuk order kuis tamu berbayar dari versi lama. `mulaiUjianMember_` juga mencari sesi berjalan sebelum memeriksa tipe, demi sesi lama.
+- Tautan internal ditulis `./`, `ujian`, dan `admin`, tanpa `.html`. `api.js` merapikan alamat lama berakhiran `.html` dan tetap membawa token setelah `#`.
+- Komentar di dalam SVG tidak boleh memuat dua tanda hubung berurutan. Berkasnya jadi tidak sah dan semua ikon hilang tanpa pesan error.
+- `ujian.js` menambah satu entri riwayat browser supaya tombol kembali Android bertanya dulu. Jawaban selalu ditulis ke localStorage saat dipilih, jangan menundanya.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah
 
 ```
-node --test tests/backend.test.js tests/parser.test.js
+node --test tests/*.test.js
 node tests/server.js     # http://localhost:8080, Google dan Midtrans tiruan
 ```
 
@@ -61,5 +64,8 @@ Server lokal: admin `admin` / `admin-lokal-uji`. Membuka `/uji/lunas` menandai t
 ## Gaya
 
 - Kode dan komentar dalam Bahasa Indonesia, mengikuti nama yang sudah ada.
+- Teks untuk peserta: bahasa Indonesia baku, sopan, dan hangat, dengan sapaan "Anda". `tests/halaman.test.js` menolak "kamu".
+- Utamakan layar Android 360x800: target sentuh minimal 48px, isian minimal 16px, tanpa geser samping. Jangan memakai service worker.
+- Ikon hanya dari `assets/img/ikon.svg` lewat `ikon('nama')`: kotak 24, garis 2, ujung bulat. Ikon selalu ditemani tulisan.
 - Tampilan: font Atkinson Hyperlegible, biru `#1d4e9e`, variabel warna di `assets/css/style.css`. Hijau = sudah dijawab, kuning = ragu-ragu, putih = belum.
-- Jangan memakai logo atau nama BKN sebagai identitas. Situs ini tidak terafiliasi dengan instansi pemerintah.
+- Logo: `assets/img/logo.svg`, layar komputer dengan pilihan jawaban terisi. Jangan memakai atau meniru logo BKN, Garuda, KORPRI, kementerian, atau instansi lain. Situs ini tidak terafiliasi dengan instansi pemerintah.

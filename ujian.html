@@ -2,39 +2,44 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ujian: Tryout CPNS</title>
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#1d4e9e">
+<link rel="icon" href="assets/img/logo.svg?v=4" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/img/ikon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=3" rel="stylesheet">
+<link href="assets/css/style.css?v=4" rel="stylesheet">
 </head>
 <body>
 <header id="kepalaSitus" class="atas">
-  <div class="container"><a class="merek" href="./">Tryout CPNS</a></div>
+  <div class="container"><a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#logo"/></svg>Tryout CPNS</a></div>
 </header>
 
 <header id="kepalaUjian" class="ujian-atas" hidden>
   <div class="container ujian-atas-isi">
+    <svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#logo"/></svg>
     <div class="ujian-siapa"><strong id="namaPeserta"></strong><span id="kategoriAktif"></span></div>
-    <div class="ujian-waktu"><span>Sisa waktu</span><strong id="timer" role="timer">00:00:00</strong></div>
+    <div class="ujian-waktu"><span>Sisa waktu</span><strong id="timer" role="timer"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#waktu"/></svg><span id="angkaTimer">00:00:00</span></strong></div>
   </div>
 </header>
 <p id="kabarWaktu" class="visually-hidden" role="status"></p>
 
 <main class="container ujian-isi">
-  <noscript><p>Halaman ujian membutuhkan JavaScript.</p></noscript>
+  <noscript><p>Halaman ujian memerlukan JavaScript. Silakan aktifkan JavaScript di browser Anda.</p></noscript>
 
   <section id="layarPetunjuk" class="ujian-sempit" hidden>
     <h1 class="h2">Petunjuk ujian</h1>
     <ul class="petunjuk">
-      <li>Timer langsung berjalan setelah kamu menekan "Mulai ujian" dan tidak bisa dijeda.</li>
-      <li>Jawaban tersimpan di browser ini begitu dipilih. Kalau halaman tertutup, buka lagi link yang sama di browser yang sama.</li>
-      <li>Tandai "Ragu-ragu" untuk soal yang mau diperiksa lagi. Jawabannya tetap dinilai.</li>
-      <li>TWK dan TIU bernilai 5 kalau benar dan 0 kalau salah. Di TKP setiap pilihan bernilai 1 sampai 5, jadi jangan ada yang kosong.</li>
-      <li>Kalau waktu habis, jawaban dikirim otomatis.</li>
+      <li>Waktu mulai berjalan setelah Anda menekan "Mulai ujian" dan tidak dapat dijeda.</li>
+      <li>Setiap jawaban langsung tersimpan di browser ini. Jika halaman tertutup, silakan buka kembali tautan yang sama di browser yang sama.</li>
+      <li>Gunakan "Ragu-ragu" untuk menandai soal yang ingin Anda periksa kembali. Jawabannya tetap dinilai.</li>
+      <li>Jawaban TWK dan TIU bernilai 5 jika benar dan 0 jika salah. Pada TKP, setiap pilihan bernilai 1 sampai 5, sehingga sebaiknya semua soal dijawab.</li>
+      <li>Jika waktu habis, jawaban Anda dikirim secara otomatis.</li>
     </ul>
     <button id="btnMulaiUjian" class="btn btn-utama btn-lg" type="button">Mulai ujian</button>
   </section>
@@ -47,22 +52,28 @@
 
   <section id="layarSoal" class="ujian-petak" hidden>
     <div class="ujian-soal">
-      <h1 class="h4" id="judulSoal" tabindex="-1"></h1>
+      <div class="ujian-judul">
+        <h1 class="h4" id="judulSoal" tabindex="-1"></h1>
+        <button id="btnNav" class="btn btn-garis d-lg-none" type="button" aria-haspopup="dialog" aria-controls="panelNav"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=4#soal"/></svg><span id="teksNav"></span></button>
+      </div>
       <p id="teksSoal" class="teks"></p>
       <div id="gambarSoal"></div>
       <div id="opsiSoal" class="cat-opsi" role="radiogroup" aria-labelledby="judulSoal"></div>
       <div class="ujian-tombol">
         <button id="btnSebelum" class="btn btn-garis" type="button">Sebelumnya</button>
         <button id="btnRagu" class="btn btn-ragu" type="button" aria-pressed="false">Ragu-ragu</button>
-        <button id="btnLanjut" class="btn btn-utama" type="button">Simpan dan lanjutkan</button>
+        <button id="btnLanjut" class="btn btn-utama" type="button">Lanjut</button>
       </div>
     </div>
-    <aside class="ujian-nav" aria-label="Navigasi soal">
-      <button id="btnNav" class="btn btn-garis d-lg-none" type="button" aria-expanded="false" aria-controls="isiNav"></button>
-      <div id="isiNav">
-        <ul id="keterangan" class="keterangan"></ul>
-        <div id="nomorSoal"></div>
-        <button id="btnSelesai" class="btn btn-garis w-100 mt-3" type="button">Selesai ujian</button>
+    <aside class="ujian-nav" aria-label="Daftar soal">
+      <!-- Di HP jadi panel dari bawah layar, di desktop tampil di samping soal. -->
+      <div class="offcanvas-lg offcanvas-bottom" id="panelNav" tabindex="-1" aria-labelledby="judulNav">
+        <div class="offcanvas-header"><h2 class="offcanvas-title h4" id="judulNav">Daftar soal</h2><button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#panelNav" aria-label="Tutup"></button></div>
+        <div class="offcanvas-body"><div class="w-100">
+          <ul id="keterangan" class="keterangan"></ul>
+          <div id="nomorSoal"></div>
+          <button id="btnSelesai" class="btn btn-garis w-100 mt-3" type="button">Selesai ujian</button>
+        </div></div>
       </div>
     </aside>
   </section>
@@ -72,14 +83,22 @@
 <div class="modal" id="modalSelesai" tabindex="-1" aria-labelledby="judulSelesai" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
     <div class="modal-header"><h2 class="modal-title h4" id="judulSelesai">Selesaikan ujian?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
-    <div class="modal-body"><p id="isiSelesai"></p><p class="mb-0">Setelah dikirim, jawaban tidak bisa diubah lagi.</p></div>
+    <div class="modal-body"><p id="isiSelesai"></p><p class="mb-0">Setelah dikirim, jawaban tidak dapat diubah lagi.</p></div>
     <div class="modal-footer"><button class="btn btn-garis" type="button" data-bs-dismiss="modal">Kembali ke soal</button><button class="btn btn-utama" type="button" id="btnKirim">Ya, kirim jawaban</button></div>
   </div></div>
 </div>
 
+<div class="modal" id="modalKeluar" tabindex="-1" aria-labelledby="judulKeluar" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h2 class="modal-title h4" id="judulKeluar">Keluar dari halaman ujian?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p class="mb-0">Jawaban Anda sudah tersimpan di browser ini, tetapi waktu ujian tetap berjalan.</p></div>
+    <div class="modal-footer"><a class="btn btn-garis" href="./">Keluar</a><button class="btn btn-utama" type="button" data-bs-dismiss="modal">Lanjut mengerjakan</button></div>
+  </div></div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=3"></script>
-<script src="assets/js/api.js?v=3"></script>
-<script src="assets/js/ujian.js?v=3"></script>
+<script src="assets/js/config.js?v=4"></script>
+<script src="assets/js/api.js?v=4"></script>
+<script src="assets/js/ujian.js?v=4"></script>
 </body>
 </html>

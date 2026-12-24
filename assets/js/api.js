@@ -1,4 +1,10 @@
 // Satu pintu ke backend Apps Script dan ke penyimpanan browser.
+
+// Alamat lama berakhiran .html dirapikan. Bagian setelah tanda pagar ikut dibawa karena berisi token ujian.
+if (location.pathname.endsWith('.html')) {
+  history.replaceState(history.state, '', location.pathname.replace(/(index)?\.html$/, '') + location.search + location.hash);
+}
+
 const API = {
   // Content-Type text/plain supaya browser tidak mengirim preflight, yang tidak bisa dijawab Apps Script.
   async panggil(action, data = {}) {
@@ -11,7 +17,7 @@ const API = {
       });
       hasil = await res.json();
     } catch {
-      throw Object.assign(new Error('Server tidak bisa dihubungi. Periksa koneksi internet, lalu coba lagi.'), { kode: 'JARINGAN' });
+      throw Object.assign(new Error('Server tidak dapat dihubungi. Silakan periksa koneksi internet Anda, lalu coba lagi.'), { kode: 'JARINGAN' });
     }
     if (!hasil.ok) throw Object.assign(new Error(hasil.error.pesan), { kode: hasil.error.kode });
     return hasil.data;
@@ -41,7 +47,18 @@ function el(tag, atribut = {}, ...isi) {
   e.append(...isi.filter(x => x != null && x !== false));
   return e;
 }
+/** Ikon dari ikon.svg. Hanya hiasan, jadi artinya harus tetap tertulis di sebelahnya. */
+function ikon(nama) {
+  const buat = (tag, atribut) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(atribut)) e.setAttribute(k, v);
+    return e;
+  };
+  const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=4#' + nama }));
+  return s;
+}
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
 const tanggal = s => new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 // Token ditaruh setelah tanda # supaya tidak ikut terkirim ke server web atau header Referer.
-const bukaUjian = token => { location.href = 'ujian.html#' + token; };
+const bukaUjian = token => { location.href = 'ujian#' + token; };
