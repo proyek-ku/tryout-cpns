@@ -4,6 +4,8 @@ const HURUF = ['A', 'B', 'C', 'D', 'E'];
 const KUNCI_TOKEN = 'tryout.admin'; // sessionStorage: hilang saat tab ditutup
 const JENIS = { guest: 'Kuis gratis (tamu)', ujian: 'Ujian khusus member', member: 'Paket kuota (member)' };
 let paket = [], soal = [], sedangUbah = null, hasilParse = [];
+let gambarBaru; // form soal: undefined = gambar tidak diubah, '' = dihapus, data URL = gambar baru
+let berkasImport = {}; // nama berkas huruf kecil -> { data } atau { salah }
 
 const token = () => { try { return sessionStorage.getItem(KUNCI_TOKEN); } catch { return null; } };
 async function admin(aksi, data) {
@@ -105,7 +107,7 @@ const MUAT = {
     const n = k => soal.filter(q => q.kategori === k).length;
     $('jumlahSoal').textContent = `${soal.length} soal: TWK ${n('TWK')}, TIU ${n('TIU')}, TKP ${n('TKP')}. Susunan SKD resmi: 30, 35, 45.`;
     return tabel(['No', 'Kategori', 'Pertanyaan', 'Kunci', ''], soal.map((q, i) => [
-      i + 1, q.kategori, el('span', { class: 'potong' }, q.pertanyaan),
+      i + 1, q.kategori, el('span', {}, el('span', { class: 'potong' }, q.pertanyaan), q.gambar_url && el('small', { class: 'text-body-secondary' }, 'Bergambar')),
       q.kategori === 'TKP' ? 'Bobot ' + HURUF.map(h => q['poin_' + h.toLowerCase()]).join('-') : HURUF.find(h => q['poin_' + h.toLowerCase()] === 5) || '-',
       el('span', { class: 'text-nowrap' }, tautan('Ubah', () => bukaSoal(q)), tautan('Hapus', () => bukaHapus(q)))
     ]), 'Kuis ini belum punya soal. Pakai Import soal untuk memasukkan banyak sekaligus.');
@@ -215,7 +217,10 @@ function bukaSoal(q) {
   $('judulSoal').textContent = q ? 'Ubah soal' : 'Tambah soal';
   $('sKategori').value = q ? q.kategori : 'TWK';
   $('sTanya').value = q ? q.pertanyaan : '';
-  $('sGambar').value = q ? q.gambar_url : '';
+  // Gambar Drive tidak pernah dikirim balik sebagai alamat. Server mempertahankannya selama gambar tidak diubah.
+  $('sGambar').value = q && /^https:/i.test(q.gambar_url) ? q.gambar_url : '';
+  gambarBaru = undefined;
+  pratinjauSoal(q && q.gambar_url.startsWith('drive:') ? () => admin('adminGambarSoal', { question_id: q.question_id }).then(r => r.gambar) : null);
   $('sBahas').value = q ? q.pembahasan : '';
   gambarOpsi(Object.fromEntries(HURUF.map(h => [h, { teks: q ? q['opsi_' + h.toLowerCase()] : '', poin: q ? q['poin_' + h.toLowerCase()] : '' }])));
   pesanSalah($('formSoal'), '');
@@ -246,6 +251,7 @@ $('formSoal').onsubmit = e => {
   jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
     const o = bacaOpsi(), kategori = $('sKategori').value;
     const s = { kategori, pertanyaan: $('sTanya').value, gambar_url: $('sGambar').value, pembahasan: $('sBahas').value, opsi: {}, poin: {} };
+    if (gambarBaru !== undefined) s.gambar = gambarBaru;
     HURUF.forEach(h => { s.opsi[h] = o[h].teks; s.poin[h] = o[h].poin; });
     if (kategori !== 'TKP') s.kunci = HURUF.find(h => o[h].poin === 5) || '';
     if (sedangUbah) await admin('adminUbahSoal', { question_id: sedangUbah.question_id, soal: s });
@@ -255,6 +261,33 @@ $('formSoal').onsubmit = e => {
     MUAT.soal();
   });
 };
+// ---------- gambar soal ----------
+const MAKS_GAMBAR = 700000; // di bawah KONFIG.MAKS_GAMBAR di Code.gs, supaya gambar per soal cepat dimuat di HP
+// PNG dulu supaya garis tipis figural tetap tajam. WebP dan JPEG hanya kalau PNG terlalu besar.
+const FORMAT_SOAL = [['image/png'], ['image/webp', 0.92], ['image/jpeg', 0.92]];
+function pratinjauSoal(sumber) {
+  $('sPratinjau').replaceChildren(...(sumber ? [gambarSoal(sumber, 'Pratinjau gambar soal')] : []));
+  $('sHapusGambar').hidden = !sumber;
+  $('sPilihGambar').textContent = sumber ? 'Ganti gambar' : 'Pilih gambar';
+}
+async function pakaiGambar(berkas) {
+  pesanSalah($('formSoal'), '');
+  try {
+    gambarBaru = await siapkanGambar(berkas, MAKS_GAMBAR, FORMAT_SOAL);
+    $('sGambar').value = '';
+    pratinjauSoal(gambarBaru);
+  } catch (e) { pesanSalah($('formSoal'), e.message); }
+}
+$('sPilihGambar').onclick = () => $('sBerkas').click();
+$('sBerkas').onchange = e => { if (e.target.files[0]) pakaiGambar(e.target.files[0]); e.target.value = ''; };
+$('sHapusGambar').onclick = () => { gambarBaru = ''; $('sGambar').value = ''; pratinjauSoal(null); };
+$('modalSoal').addEventListener('paste', e => {
+  const berkas = [...e.clipboardData.files].find(f => /^image\//.test(f.type));
+  if (!berkas) return; // teks biasa tetap tertempel di kolomnya
+  e.preventDefault();
+  pakaiGambar(berkas);
+});
+
 /** Dialog hapus dipakai bersama. aksi() dijalankan setelah admin menekan tombol hapus. */
 let aksiHapus = null;
 function tanyaHapus(judul, isi, catatan, tombol, aksi) {
@@ -305,12 +338,23 @@ B. Menyusun prioritas lalu mengabari atasan [5]
 C. Menolak tugas baru [1]
 D. Meminta tambahan waktu [4]
 E. Menunggu ditanya lagi [2]
-PEMBAHASAN: Aspek yang dinilai adalah orientasi pada hasil.`;
+PEMBAHASAN: Aspek yang dinilai adalah orientasi pada hasil.
+
+[TIU]
+GAMBAR: figural-01.png
+Gambar manakah yang melanjutkan pola di atas?
+ANSWER: C
+PEMBAHASAN: Bentuk berputar 90 derajat searah jarum jam.`;
 $('btnContoh').onclick = () => { if (!$('importTeks').value.trim()) $('importTeks').value = CONTOH; else $('importTeks').value += '\n\n' + CONTOH; pratinjau(); };
 let jeda;
 $('importTeks').oninput = () => { clearTimeout(jeda); jeda = setTimeout(pratinjau, 250); };
 function pratinjau() {
   hasilParse = parseSoal($('importTeks').value);
+  for (const s of hasilParse.filter(x => x.berkas)) {
+    const g = berkasImport[s.berkas.toLowerCase()];
+    if (!g) s.salah.push(`Berkas "${s.berkas}" belum dipilih`);
+    else if (g.salah) s.salah.push(`Berkas "${s.berkas}": ${g.salah}`);
+  }
   const salah = hasilParse.filter(s => s.salah.length).length, n = hasilParse.length;
   $('salahImport').hidden = true;
   $('btnImport').disabled = !n || salah > 0 || !$('importPaket').value;
@@ -318,7 +362,8 @@ function pratinjau() {
   $('ringkasImport').textContent = !n ? 'Pratinjau soal muncul di sini.' : salah ? `${n} soal terbaca, ${salah} perlu diperbaiki.` : `${n} soal siap disimpan.`;
   $('pratinjau').replaceChildren(...hasilParse.map((s, i) => el('article', { class: 'pra' + (s.salah.length ? ' ada-salah' : '') },
     el('p', { class: 'teks' }, el('strong', {}, `${i + 1}. ${s.kategori || 'Tanpa kategori'}: `), s.pertanyaan || '(kosong)'),
-    el('ol', { type: 'A' }, ...HURUF.filter(h => s.opsi[h]).map(h => el('li', { value: HURUF.indexOf(h) + 1, class: h === s.kunci ? 'kunci' : null }, s.opsi[h] + (s.poin[h] !== undefined ? ` (${s.poin[h]} poin)` : '') + (h === s.kunci ? ' (kunci)' : '')))),
+    s.berkas && berkasImport[s.berkas.toLowerCase()]?.data && el('img', { class: 'gambar-pratinjau', src: berkasImport[s.berkas.toLowerCase()].data, alt: 'Gambar ' + s.berkas }),
+    el('ol', { type: 'A' }, ...HURUF.filter(h => s.opsi[h] !== undefined).map(h => el('li', { value: HURUF.indexOf(h) + 1, class: h === s.kunci ? 'kunci' : null }, (s.opsi[h] || 'Gambar ' + h) + (s.poin[h] !== undefined ? ` (${s.poin[h]} poin)` : '') + (h === s.kunci ? ' (kunci)' : '')))),
     s.pembahasan && el('p', { class: 'teks' }, 'Pembahasan: ' + s.pembahasan),
     ...s.salah.map(x => el('p', { class: 'masalah' }, `${x}. Soal ini mulai di baris ${s.baris}.`)),
     ...s.catatan.map(x => el('p', {}, 'Catatan: ' + x + '.')))));
@@ -330,9 +375,13 @@ $('btnImport').onclick = async e => {
   try {
     const r = await admin('adminImportSoal', {
       package_id: $('importPaket').value,
-      soal: hasilParse.map(({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan }) => ({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan }))
+      soal: hasilParse.map(({ kategori, pertanyaan, gambar_url, berkas, opsi, kunci, poin, pembahasan }) =>
+        ({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan, gambar: berkas ? berkasImport[berkas.toLowerCase()].data : undefined }))
     });
     $('importTeks').value = '';
+    $('importBerkas').value = '';
+    berkasImport = {};
+    $('ringkasBerkas').textContent = '';
     pratinjau();
     kabar(`${r.tersimpan} soal tersimpan di ${nama}.`);
   } catch (err) {
@@ -342,13 +391,26 @@ $('btnImport').onclick = async e => {
   }
 };
 
+/** Semua berkas yang dipilih disiapkan dulu, lalu pratinjau mencocokkannya dengan baris GAMBAR:. */
+$('importBerkas').onchange = async e => {
+  const daftar = [...e.target.files];
+  berkasImport = {};
+  $('ringkasBerkas').textContent = `Menyiapkan ${daftar.length} gambar...`;
+  for (const f of daftar) {
+    try { berkasImport[f.name.toLowerCase()] = { data: await siapkanGambar(f, MAKS_GAMBAR, FORMAT_SOAL) }; } catch (err) { berkasImport[f.name.toLowerCase()] = { salah: err.message }; }
+  }
+  $('ringkasBerkas').textContent = daftar.length ? `${daftar.length} gambar dipilih: ${daftar.map(f => f.name).join(', ')}.` : '';
+  pratinjau();
+};
+
 // ---------- QRIS ----------
 const MAKS_QRIS = 700000; // sama dengan KONFIG.MAKS_QRIS di Code.gs
-/** Memakai berkas asli kalau cukup kecil. Yang besar dikecilkan sampai muat. */
-async function siapkanQris(berkas) {
+const siapkanQris = berkas => siapkanGambar(berkas, MAKS_QRIS, [['image/jpeg', 0.85]]);
+/** Memakai berkas asli kalau cukup kecil. Yang besar dikecilkan dan dicoba tiap format sampai muat dalam maks karakter. */
+async function siapkanGambar(berkas, maks, format) {
   let g;
   try { g = await createImageBitmap(berkas); } catch { throw new Error('Gambar tidak bisa dibaca. Pakai JPG atau PNG.'); }
-  if (/^image\/(jpeg|png|webp)$/.test(berkas.type) && berkas.size < MAKS_QRIS * 0.74) {
+  if (/^image\/(jpeg|png|webp)$/.test(berkas.type) && berkas.size < maks * 0.74) {
     return new Promise((ok, gagal) => {
       const r = new FileReader();
       r.onload = () => ok(r.result);
@@ -364,10 +426,12 @@ async function siapkanQris(berkas) {
     c.fillStyle = '#fff';
     c.fillRect(0, 0, kanvas.width, kanvas.height);
     c.drawImage(g, 0, 0, kanvas.width, kanvas.height);
-    const hasil = kanvas.toDataURL('image/jpeg', 0.85);
-    if (hasil.length <= MAKS_QRIS) return hasil;
+    for (const [tipe, mutu] of format) {
+      const hasil = kanvas.toDataURL(tipe, mutu);
+      if (hasil.startsWith('data:' + tipe) && hasil.length <= maks) return hasil; // browser lama tanpa WebP membalas PNG
+    }
   }
-  throw new Error('Gambar terlalu besar. Pakai gambar yang lebih kecil dari 500 KB.');
+  throw new Error(`Gambar terlalu besar. Pakai gambar yang lebih kecil dari ${Math.round(maks * 0.74 / 1000)} KB.`);
 }
 function hapusQris() {
   tanyaHapus('Hapus QRIS?', 'Bagian bayar ikhlas akan hilang dari layar hasil peserta.', 'Kamu bisa mengunggah QRIS baru kapan saja.', 'Hapus QRIS', async () => {

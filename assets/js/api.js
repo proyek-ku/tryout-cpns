@@ -55,8 +55,31 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=7#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=8#' + nama }));
   return s;
+}
+const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
+/**
+ * Gambar soal dengan tombol perbesar. sumber: alamat gambar, atau fungsi yang mengembalikan Promise berisi
+ * data URL (gambar Drive yang diambil lewat server). Kalau gagal, muncul tombol muat ulang.
+ */
+function gambarSoal(sumber, alt) {
+  const kotak = el('div', { class: 'gambar-soal' });
+  const tampil = src => {
+    kotak.classList.remove('besar');
+    const img = el('img', { src, alt });
+    const tombol = el('button', { type: 'button', class: 'btn btn-garis', onclick: () => { tombol.textContent = kotak.classList.toggle('besar') ? 'Perkecil gambar' : 'Perbesar gambar'; } }, 'Perbesar gambar');
+    img.onerror = gagal;
+    kotak.replaceChildren(el('div', { class: 'gambar-bingkai' }, img), tombol);
+  };
+  const gagal = () => kotak.replaceChildren(el('p', { class: 'salah mt-0 mb-2' }, 'Gambar soal belum dapat dimuat.'), el('button', { type: 'button', class: 'btn btn-garis', onclick: muat }, 'Muat ulang gambar'));
+  const muat = () => {
+    if (typeof sumber === 'string') return tampil(sumber);
+    kotak.replaceChildren(el('p', { class: 'kosong pt-0' }, 'Memuat gambar...'));
+    sumber().then(tampil, gagal);
+  };
+  muat();
+  return kotak;
 }
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
 const tanggal = s => new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });

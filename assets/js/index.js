@@ -220,9 +220,11 @@ async function bukaBahas(x) {
     w.replaceChildren(...d.soal.map((s, i) => el('article', { class: 'bahas' },
       el('h3', { class: 'h6' }, `${s.kategori} nomor ${i + 1}: ${s.jawaban ? s.poin[s.jawaban] + ' poin' : 'tidak dijawab'}`),
       el('p', { class: 'teks' }, s.pertanyaan),
-      /^https:\/\//i.test(s.gambar_url) && el('img', { src: s.gambar_url, alt: 'Gambar soal nomor ' + (i + 1), loading: 'lazy' }),
+      (s.ada_gambar || GAMBAR_SAH.test(s.gambar_url)) && gambarSoal(s.ada_gambar
+        ? () => API.panggil('gambarPembahasan', denganToken({ result_id: x.result_id, question_id: s.question_id })).then(r => r.gambar)
+        : s.gambar_url, 'Gambar soal nomor ' + (i + 1)),
       ...Object.keys(s.opsi).map(h => el('div', { class: 'pilihan' + (h === s.jawaban ? ' dipilih' : '') + (s.poin[h] === 5 ? ' benar' : '') },
-        el('span', { class: 'bulat' }, h), el('span', {}, s.opsi[h]),
+        el('span', { class: 'bulat' }, h), el('span', {}, s.opsi[h] || 'Gambar ' + h),
         el('span', { class: 'poin' }, s.kategori === 'TKP' ? s.poin[h] + ' poin' : (s.poin[h] === 5 ? 'Kunci' : '')))),
       s.pembahasan && el('p', { class: 'teks mt-3 mb-0' }, s.pembahasan))));
   } catch (e) {
