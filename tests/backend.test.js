@@ -308,6 +308,78 @@ test('hapus data tamu: sesi tamu yang masih berjalan tidak dihapus walau transak
   for (const hari of [0, -1, 'x', 4000]) assert.equal(kode(w.post({ action: 'adminHapusTamu', token: adminBaru(w), hari })), 'INPUT');
   assert.equal(kode(w.post({ action: 'adminHapusTamu', token: member(w), hari: 1 })), 'LOGIN');
 });
+// ---------- gambar soal figural (Google Drive) ----------
+const PNG = 'data:image/png;base64,iVBORw0KGgoA' + 'AAAA'.repeat(3000), PNG2 = 'data:image/png;base64,iVBORw0KGgoB' + 'BBBB'.repeat(10) + 'AAA=';
+const KOSONG = { A: '', B: '', C: '', D: '', E: '' };
+const FIGURAL = { kategori: 'TIU', pertanyaan: 'Pola manakah?', opsi: KOSONG, kunci: 'C', gambar: PNG };
+const impor = (w, soal, package_id = 'KUIS-01') => w.post({ action: 'adminImportSoal', token: w.admin, package_id, soal });
+const soalAdmin = (w, id = 'KUIS-01') => w.post({ action: 'adminSoal', token: w.admin, package_id: id }).data;
+const ubahSoal = (w, question_id, soal) => w.post({ action: 'adminUbahSoal', token: w.admin, question_id, soal });
+const berkas = w => Object.values(w.drive.berkas).filter(f => f.mimeType !== 'application/vnd.google-apps.folder');
+const aktif = w => berkas(w).filter(f => !f.trashed);
+const figural = (w, id) => soalAdmin(w, id).find(q => q.pertanyaan === 'Pola manakah?');
+
+test('gambar soal: disimpan privat di folder Drive, muatUjian ringan, gambar diambil per soal lewat token sesi', () => {
+  const w = siap();
+  assert.ok(impor(w, [FIGURAL]).ok); assert.ok(impor(w, [{ ...FIGURAL, gambar: PNG2 }], 'UJIAN-01').ok);
+  const folder = Object.values(w.drive.berkas).filter(f => f.mimeType === 'application/vnd.google-apps.folder');
+  assert.equal(folder.length, 1); assert.equal(folder[0].name, 'Gambar Soal Tryout CPNS'); assert.equal(w.props.FOLDER_GAMBAR_ID, folder[0].id);
+  assert.equal(berkas(w).length, 2); assert.ok(berkas(w).every(f => f.parents[0] === folder[0].id && f.mimeType === 'image/png'));
+  assert.equal(w.drive.izin, 0); // tidak pernah dibagikan
+  const q = figural(w); assert.match(q.gambar_url, /^drive:/);
+  const { access_token } = tamu(w).data, u = w.post({ action: 'muatUjian', access_token }).data, f = u.soal.find(s => s.question_id === q.question_id);
+  assert.deepEqual([f.ada_gambar, f.gambar_url, f.opsi], [true, '', KOSONG]);
+  assert.doesNotMatch(JSON.stringify(u), new RegExp(q.gambar_url.slice(6) + '|drive:|poin|pembahasan|RAHASIA|kunci', 'i'));
+  assert.equal(u.soal.filter(s => s.ada_gambar).length, 1);
+  const ambil = x => w.post({ action: 'gambarSoal', access_token, ...x });
+  assert.equal(ambil({ question_id: q.question_id }).data.gambar, PNG);
+  const lain = soalAdmin(w, 'UJIAN-01').find(x => x.gambar_url).question_id;
+  for (const x of [{ question_id: lain }, { question_id: q.question_id, access_token: 'b'.repeat(48) }, { question_id: q.question_id, access_token: '' }, { question_id: soalAdmin(w)[0].question_id }])
+    assert.ok(['TOKEN', 'GAMBAR'].includes(kode(ambil(x))), JSON.stringify(x));
+  assert.equal(w.post({ action: 'adminGambarSoal', token: w.admin, question_id: lain }).data.gambar, PNG2);
+  assert.equal(kode(w.post({ action: 'adminGambarSoal', token: member(w), question_id: lain })), 'LOGIN');
+});
+test('gambar soal: isi berkas diperiksa server, soal tanpa gambar wajib teks opsi, import yang gagal tidak meninggalkan berkas', () => {
+  const w = siap(), awal = w.baris('Questions').length;
+  for (const gambar of ['data:image/svg+xml;base64,PHN2Zz4=', 'https://x.id/a.png', 'data:image/png;base64,PGh0bWw+PC9odG1sPg==', 'data:image/png;base64,iVBORw0KGgo"><b', 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(1400000), 'data:text/html;base64,iVBORw0KGgo'])
+    assert.equal(kode(impor(w, [FIGURAL, { ...FIGURAL, gambar }])), 'SOAL', gambar.slice(0, 40));
+  for (const x of [{ gambar: undefined }, { gambar: undefined, gambar_url: 'drive:' + 'x'.repeat(20) }]) assert.equal(kode(impor(w, [{ ...FIGURAL, ...x }])), 'SOAL');
+  assert.equal(berkas(w).length, 0); assert.equal(w.baris('Questions').length, awal);
+  assert.equal(kode(impor(w, [FIGURAL], 'TIDAK-ADA')), 'PAKET');
+  assert.equal(aktif(w).length, 0); // terunggah lalu dipindah ke sampah
+  for (const gambar of ['data:image/jpeg;base64,/9j/4AAQ', 'data:image/webp;base64,UklGRgAAAABXRUJQ']) assert.ok(impor(w, [{ ...FIGURAL, gambar }]).ok, gambar);
+  assert.deepEqual(aktif(w).map(f => f.mimeType), ['image/jpeg', 'image/webp']);
+  assert.ok(impor(w, [{ ...FIGURAL, gambar: undefined, gambar_url: 'https://x.id/lama.png' }]).ok); // alamat https lama tetap berlaku
+});
+test('gambar soal: ganti, pertahankan, hapus, dan ganti ke https memindah berkas lama ke sampah', () => {
+  const w = siap(); impor(w, [FIGURAL, { ...FIGURAL, pertanyaan: 'Kedua?' }]);
+  const a = figural(w), b = soalAdmin(w).find(q => q.pertanyaan === 'Kedua?'), id = u => u.slice(6);
+  assert.ok(ubahSoal(w, a.question_id, { ...FIGURAL, gambar: PNG2 }).ok);
+  const a2 = figural(w); assert.notEqual(a2.gambar_url, a.gambar_url);
+  assert.equal(w.drive.berkas[id(a.gambar_url)].trashed, true); // ke sampah, tidak dihapus permanen
+  assert.equal(w.post({ action: 'adminGambarSoal', token: w.admin, question_id: a.question_id }).data.gambar, PNG2);
+  assert.ok(ubahSoal(w, a.question_id, { ...FIGURAL, gambar: undefined, pertanyaan: 'Pola manakah?', gambar_url: '' }).ok); // tanpa field gambar = gambar lama tetap
+  assert.equal(figural(w).gambar_url, a2.gambar_url); assert.equal(w.drive.berkas[id(a2.gambar_url)].trashed, false);
+  assert.equal(kode(ubahSoal(w, a.question_id, { ...FIGURAL, gambar: '' })), 'INPUT'); // dihapus padahal opsi kosong
+  assert.equal(w.drive.berkas[id(a2.gambar_url)].trashed, false);
+  assert.ok(ubahSoal(w, a.question_id, { ...FIGURAL, gambar: undefined, gambar_url: 'https://x.id/baru.png' }).ok);
+  assert.equal(figural(w).gambar_url, 'https://x.id/baru.png'); assert.equal(w.drive.berkas[id(a2.gambar_url)].trashed, true);
+  assert.ok(w.post({ action: 'adminHapusSoal', token: w.admin, question_id: b.question_id }).ok);
+  assert.equal(w.drive.berkas[id(b.gambar_url)].trashed, true);
+  assert.equal(kode(ubahSoal(w, a.question_id, { ...FIGURAL, gambar: undefined, gambar_url: b.gambar_url })), 'INPUT'); // ID Drive dari browser ditolak
+  assert.equal(figural(w).question_id, a.question_id);
+});
+test('gambar soal: pembahasan member mengambil gambar lewat hasilnya sendiri', () => {
+  const w = siap(); impor(w, [FIGURAL], 'UJIAN-01');
+  lunasi(w, beli(w).data);
+  const s = w.post({ action: 'mulaiUjianMember', token: w.member, package_id: 'UJIAN-01' }).data;
+  w.post({ action: 'selesaiUjian', access_token: s.access_token, jawaban: {} });
+  assert.equal(kode(w.post({ action: 'gambarSoal', access_token: s.access_token, question_id: figural(w, 'UJIAN-01').question_id })), 'GAMBAR'); // ujian selesai
+  const [r] = w.post({ action: 'riwayat', token: w.member }).data, p = w.post({ action: 'pembahasan', token: w.member, result_id: r.result_id }).data;
+  const q = p.soal.find(x => x.ada_gambar), ambil = token => w.post({ action: 'gambarPembahasan', token, result_id: r.result_id, question_id: q.question_id });
+  assert.equal(ambil(w.member).data.gambar, PNG);
+  assert.equal(kode(ambil(w.post({ action: 'registrasi', nama: 'Lain', email: 'l@m.id', password: 'password1' }).data.token)), 'HASIL');
+});
 test('daftarPaket publik dan setup ulang tidak menimpa data', () => {
   const w = siap(); w.ctx.setupDatabase();
   assert.deepEqual(w.get({ action: 'daftarPaket' }).data.map(p => [p.package_id, p.tipe, p.harga, p.jumlah_soal]), 

@@ -30,7 +30,21 @@ class Sheet {
   }
 }
 module.exports = function buat() {
-  const w = { props: {}, sheets: {}, cache: {}, fetches: [], statusMidtrans: {}, snapGagal: false, geser: 0, terkunci: false };
+  const w = { props: {}, sheets: {}, cache: {}, fetches: [], statusMidtrans: {}, snapGagal: false, geser: 0, terkunci: false, drive: { berkas: {}, izin: 0 } };
+  const diLuarKunci = () => { if (w.terkunci) throw Error('Drive dipanggil saat mengunci'); };
+  // Tiruan layanan lanjutan Drive v3: hanya yang dipakai Code.gs.
+  const Drive = {
+    Files: {
+      create(meta, blob) {
+        diLuarKunci();
+        const id = 'F' + crypto.randomBytes(10).toString('hex');
+        w.drive.berkas[id] = { id, name: meta.name, mimeType: meta.mimeType, parents: meta.parents || [], trashed: false, isi: blob ? blob.getBytes() : null };
+        return { id };
+      },
+      update(meta, id) { diLuarKunci(); Object.assign(w.drive.berkas[id], meta); return { id }; }
+    },
+    Permissions: { create() { w.drive.izin++; } }
+  };
   class Tgl extends Date { constructor(...a) { a.length ? super(...a) : super(Date.now() + w.geser); } static now() { return Date.now() + w.geser; } }
   const ss = { setSpreadsheetTimeZone() {}, getSheetByName: n => w.sheets[n] || null, insertSheet: n => (w.sheets[n] = new Sheet()) };
   const keluar = (jenis, isi) => ({ jenis, isi, setMimeType() { return this; } });
@@ -42,10 +56,17 @@ module.exports = function buat() {
     LockService: { getScriptLock: () => ({ tryLock() { if (w.terkunci) throw Error('kunci bersarang'); return (w.terkunci = true); }, releaseLock() { w.terkunci = false; } }) },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => keluar('content', t) },
     HtmlService: { createHtmlOutput: t => keluar('html', t) },
+    Drive, ScriptApp: { getOAuthToken: () => 'token-oauth-uji' },
     UrlFetchApp: { fetch(url, o) {
       if (w.terkunci) throw Error('fetch saat mengunci');
       w.fetches.push({ url, o });
       const r = (c, j) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(j) });
+      const unduh = url.match(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^?]+)\?alt=media$/);
+      if (unduh) {
+        const f = w.drive.berkas[decodeURIComponent(unduh[1])];
+        if (!f || f.trashed || o.headers.Authorization !== 'Bearer token-oauth-uji') return { ...r(404, {}), getContent: () => [] };
+        return { ...r(200, {}), getContent: () => f.isi };
+      }
       if (url.includes('/snap/')) return w.snapGagal ? r(401, {}) : r(201, { token: 'snap-' + w.fetches.length });
       const id = decodeURIComponent(url.split('/v2/')[1].split('/')[0]);
       return r(200, w.statusMidtrans[id] || { status_code: '404' });
@@ -55,9 +76,10 @@ module.exports = function buat() {
       computeDigest: (a, t) => signed(crypto.createHash(a).update(buf(t)).digest()),
       computeHmacSha256Signature: (t, k) => signed(crypto.createHmac('sha256', buf(k)).update(buf(t)).digest()),
       base64Encode: t => buf(t).toString('base64'),
+      base64Decode: t => signed(Buffer.from(t, 'base64')),
       base64EncodeWebSafe: t => buf(t).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64DecodeWebSafe: t => signed(Buffer.from(t, 'base64url')),
-      newBlob: v => ({ getBytes: () => signed(buf(v)), getDataAsString: () => buf(v).toString('utf8') }),
+      newBlob: (v, tipe, nama) => ({ getBytes: () => signed(buf(v)), getDataAsString: () => buf(v).toString('utf8'), getContentType: () => tipe, getName: () => nama }),
       formatDate(d, z, f) {
         const s = new Date(d.getTime() + 7 * 3600e3).toISOString();
         return f.startsWith('yyyy') ? s.slice(0, 19) + '+07:00' : s.slice(2, 19).replace(/\D/g, '');
