@@ -94,19 +94,24 @@ function tampilSoal(i) {
   $('kategoriAktif').replaceChildren(ikon(q.kategori.toLowerCase()), `${q.kategori}, ${data.nama_paket}`);
   $('judulSoal').textContent = `Soal ${i + 1} dari ${data.soal.length}`;
   $('teksSoal').textContent = q.pertanyaan;
-  $('gambarSoal').replaceChildren(...(/^https:\/\//i.test(q.gambar_url) ? [gambar(q.gambar_url)] : []));
+  const alt = `Gambar soal ${i + 1}`;
+  $('gambarSoal').replaceChildren(...(q.ada_gambar ? [gambarSoal(() => ambilGambar(q), alt)] : GAMBAR_SAH.test(q.gambar_url) ? [gambarSoal(q.gambar_url, alt)] : []));
+  // Soal figural: pilihannya ada di gambar, jadi teks opsinya kosong.
   $('opsiSoal').replaceChildren(...Object.entries(q.opsi).map(([h, teks]) =>
     el('label', { class: 'pilihan' },
       el('input', { type: 'radio', class: 'visually-hidden', name: 'opsi', value: h, checked: jawaban()[q.question_id] === h, onchange: () => pilih(q, h) }),
-      el('span', { class: 'bulat' }, h), el('span', { class: 'teks' }, teks))));
+      el('span', { class: 'bulat' }, h), el('span', { class: 'teks' }, teks || `Gambar ${h}`))));
+  const lanjut = data.soal[i + 1];
+  if (lanjut?.ada_gambar) ambilGambar(lanjut).catch(() => { /* dicoba lagi saat soalnya dibuka */ });
   $('btnSebelum').disabled = i === 0;
   $('btnLanjut').textContent = i === data.soal.length - 1 ? 'Selesai' : 'Lanjut';
   segarkan();
 }
-function gambar(url) {
-  const g = el('img', { src: url, alt: 'Gambar soal' });
-  g.onerror = () => g.replaceWith(el('p', { class: 'salah mb-3' }, 'Gambar tidak dapat dimuat. ', tombol('Muat ulang gambar', () => $('gambarSoal').replaceChildren(gambar(url)), 'btn-garis')));
-  return g;
+/** Gambar Drive diambil sekali per soal dan disimpan di memori. Yang gagal boleh dicoba lagi. */
+const simpananGambar = {};
+function ambilGambar(q) {
+  return simpananGambar[q.question_id] ||= panggil('gambarSoal', { question_id: q.question_id }).then(r => r.gambar)
+    .catch(e => { delete simpananGambar[q.question_id]; throw e; });
 }
 function pilih(q, h) {
   ubah({ jawaban: { ...jawaban(), [q.question_id]: h } });

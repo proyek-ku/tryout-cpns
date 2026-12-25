@@ -221,3 +221,14 @@ a.btn { display: inline-flex; align-items: center; }
   .ujian-tombol .btn { padding: .375rem 1.25rem; }
   #btnLanjut { justify-self: end; }
 }
+
+/* gambar soal: latar putih supaya PNG transparan dan garis tipis figural tetap terbaca */
+.gambar-soal { margin-bottom: 1rem; }
+.gambar-soal .btn { margin-top: .5rem; }
+.gambar-bingkai { background: #fff; border: 1px solid var(--garis); border-radius: 4px; padding: .5rem; }
+.gambar-bingkai img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* Diperbesar: gambar dua kali lebar layar, digeser di dalam bingkai, halaman tidak ikut melebar. */
+.gambar-soal.besar .gambar-bingkai { overflow-x: auto; }
+.gambar-soal.besar .gambar-bingkai img { max-width: none; width: 200%; }
+.gambar-admin .gambar-bingkai img, .gambar-pratinjau { max-height: 18rem; width: auto; }
+.gambar-pratinjau { display: block; max-width: 100%; margin: .4rem 0; border: 1px solid var(--garis); background: #fff; }

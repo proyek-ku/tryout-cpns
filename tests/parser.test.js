@@ -17,6 +17,13 @@ test('satu header untuk beberapa soal; paragraf pembahasan tidak jadi soal', () 
   assert.equal(r.length, 2); assert.equal(r[0].pembahasan, 'Penjelasan singkat.'); assert.equal(r[1].pembahasan, 'Penjelasan singkat.\n\nParagraf kedua.');
   const t = TKP.replace('[TKP]\n', '').replace('\nPEMBAHASAN: Aspek.', ''); assert.deepEqual(parseSoal('[TKP]\n' + t + '\n\n' + t).map(s => s.salah), [[], []]);
 });
+test('figural: GAMBAR nama berkas memulai soal baru, opsi boleh tidak ditulis', () => {
+  const r = parseSoal('[TIU]\nGAMBAR: figural-01.png\nPola manakah yang tepat?\nANSWER: C\nPEMBAHASAN: Diputar 90 derajat.\nGAMBAR: Figural 02.PNG\nLanjutan pola?\nA.\nB.\nC.\nD.\nE.\nANSWER: a\n\nGAMBAR: https://contoh.id/f3.png\nYang berbeda?\nANSWER: E');
+  assert.deepEqual(r.map(s => [s.berkas, s.gambar_url, s.kunci, s.salah.length]), [['figural-01.png', '', 'C', 0], ['Figural 02.PNG', '', 'A', 0], ['', 'https://contoh.id/f3.png', 'E', 0]]);
+  assert.deepEqual(r[0].opsi, { A: '', B: '', C: '', D: '', E: '' }); assert.equal(r[0].pembahasan, 'Diputar 90 derajat.');
+  assert.match(parseSoal('[TIU]\nTanpa gambar?\nANSWER: C')[0].salah.join(), /Opsi A, B, C, D, E belum ada/);
+  assert.match(parseSoal(TWK.replace('B. Opsi B', 'B.'))[0].salah.join(), /Opsi B belum ada/);
+});
 test('kesalahan ditandai', () => {
   const s = t => parseSoal(t)[0].salah.join('|');
   assert.match(s(TWK.replace('E. Opsi E\n', '')), /Opsi E belum ada/);

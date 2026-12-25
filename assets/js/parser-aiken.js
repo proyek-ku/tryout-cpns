@@ -1,6 +1,8 @@
 /**
  * Mengubah teks format [TWK]/[TIU]/[TKP] menjadi daftar soal.
- * Tiap soal: {kategori, pertanyaan, gambar_url, opsi:{A..E}, kunci, poin:{A..E}, pembahasan, baris, salah:[], catatan:[]}
+ * Tiap soal: {kategori, pertanyaan, gambar_url, berkas, opsi:{A..E}, kunci, poin:{A..E}, pembahasan, baris, salah:[], catatan:[]}
+ * GAMBAR: https://... mengisi gambar_url. GAMBAR: nama-berkas.png mengisi berkas, dicocokkan admin.js dengan berkas yang dipilih.
+ * Soal bergambar boleh tanpa baris A sampai E, karena pilihannya ada di gambar.
  * "salah" harus diperbaiki sebelum disimpan, "catatan" hanya pengingat.
  * Satu header berlaku untuk soal-soal berikutnya sampai ada header baru.
  */
@@ -12,10 +14,11 @@ function parseSoal(teks) {
   let soal = null, kategori = null, isi = null, kosong = false;
 
   const mulai = no => {
-    soal = { kategori, pertanyaan: '', gambar_url: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: no, salah: [], catatan: [] };
+    soal = { kategori, pertanyaan: '', gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: no, salah: [], catatan: [] };
     isi = 'pertanyaan';
     hasil.push(soal);
   };
+  const pasangGambar = v => { if (/^https:\/\//i.test(v)) soal.gambar_url = v; else soal.berkas = v; };
   const sambung = (lama, baru) => lama ? lama + (kosong ? '\n\n' : '\n') + baru : baru;
   // Baris biasa setelah soal lengkap dianggap soal baru hanya kalau sesudahnya ada opsi A.
   const adaSoalLagi = i => {
@@ -31,18 +34,18 @@ function parseSoal(teks) {
       kategori = m[1].toUpperCase();
       soal = null;
     } else if (!kategori) {
-      if (!hasil.length) hasil.push({ kategori: '', pertanyaan: b, gambar_url: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: i + 1, salah: ['Belum ada header [TWK], [TIU], atau [TKP] di atas soal'], catatan: [] });
+      if (!hasil.length) hasil.push({ kategori: '', pertanyaan: b, gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: i + 1, salah: ['Belum ada header [TWK], [TIU], atau [TKP] di atas soal'], catatan: [] });
     } else {
       const selesai = soal && (soal.kunci || isi === 'pembahasan' || (soal.kategori === 'TKP' && soal.opsi.E !== undefined && /\[\s*\d+\s*\]$/.test(soal.opsi.E)));
       if (soal && (m = b.match(KUNCI)) && isi !== 'pembahasan') { soal.kunci = m[1].trim().replace(/[.)]$/, '').toUpperCase(); isi = 'kunci'; }
       else if (soal && (m = b.match(BAHAS))) { soal.pembahasan = m[1]; isi = 'pembahasan'; }
-      else if (soal && isi === 'pertanyaan' && (m = b.match(GAMBAR))) soal.gambar_url = m[1].trim();
+      else if (soal && isi === 'pertanyaan' && (m = b.match(GAMBAR))) pasangGambar(m[1].trim());
       else if (soal && isi !== 'pembahasan' && isi !== 'kunci' && (m = b.match(OPSI)) && (isi !== 'pertanyaan' || m[1].toUpperCase() === 'A') && soal.opsi[m[1].toUpperCase()] === undefined) {
         isi = m[1].toUpperCase();
         soal.opsi[isi] = m[2].trim();
-      } else if (!soal || (selesai && kosong && adaSoalLagi(i))) {
+      } else if (!soal || (selesai && (GAMBAR.test(b) || (kosong && adaSoalLagi(i))))) {
         mulai(i + 1);
-        if ((m = b.match(GAMBAR))) soal.gambar_url = m[1].trim(); else soal.pertanyaan = b;
+        if ((m = b.match(GAMBAR))) pasangGambar(m[1].trim()); else soal.pertanyaan = b;
       } else if (isi === 'pertanyaan' || isi === 'pembahasan') soal[isi] = sambung(soal[isi], b);
       else if (soal.opsi[isi] !== undefined) soal.opsi[isi] = sambung(soal.opsi[isi], b);
       else soal.salah.push('Baris ' + (i + 1) + ' tidak dikenali: "' + b.slice(0, 40) + '"');
@@ -57,14 +60,15 @@ function parseSoal(teks) {
 function periksa(s) {
   const HURUF = ['A', 'B', 'C', 'D', 'E'];
   if (!s.pertanyaan) s.salah.push('Pertanyaan kosong');
-  if (s.gambar_url && !/^https:\/\//i.test(s.gambar_url)) s.salah.push('Alamat gambar harus diawali https://');
   if (s.kategori === 'TKP') {
     for (const h of HURUF) {
       const m = (s.opsi[h] || '').match(/^([\s\S]*?)\s*\[\s*(-?\d+)\s*\]$/);
       if (m) { s.opsi[h] = m[1]; s.poin[h] = Number(m[2]); }
     }
   }
-  const kurang = HURUF.filter(h => !s.opsi[h]);
+  // Pilihan figural ada di gambar, jadi teks opsinya boleh kosong.
+  if (s.gambar_url || s.berkas) for (const h of HURUF) s.opsi[h] ??= '';
+  const kurang = HURUF.filter(h => s.opsi[h] === undefined || (!s.opsi[h] && !s.gambar_url && !s.berkas));
   if (kurang.length) s.salah.push(`Opsi ${kurang.join(', ')} belum ada (harus 5 opsi)`);
   if (s.kategori === 'TKP') {
     const salahBobot = HURUF.filter(h => s.opsi[h] && !(s.poin[h] >= 1 && s.poin[h] <= 5));

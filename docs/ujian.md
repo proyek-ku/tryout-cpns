@@ -6,7 +6,7 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 - Token ada di URL setelah tanda pagar: `ujian#<48 karakter hex>`.
 - `API.panggil('muatUjian', { access_token })` mengembalikan salah satu:
-  - `{ selesai: false, nama, nama_paket, waktu_batas, waktu_server, soal: [{ question_id, kategori, pertanyaan, gambar_url, opsi: {A..E} }] }`
+  - `{ selesai: false, nama, nama_paket, waktu_batas, waktu_server, soal: [{ question_id, kategori, pertanyaan, gambar_url, ada_gambar, opsi: {A..E} }] }`
   - `{ selesai: true, hasil }`, langsung tampilkan hasil
 - Timer tamu mulai saat `muatUjian` pertama kali dipanggil. Jadi sebelum memanggilnya, tampilkan halaman petunjuk dengan tombol "Mulai ujian". Kalau sudah ada jawaban tersimpan untuk token itu, langsung lanjutkan.
 - Timer member sudah berjalan sejak dashboard, jadi member melewati petunjuk. `index.js` menandainya dengan `Simpan.tulis('ujian.<token>', { member: true })`.
@@ -19,6 +19,8 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 - Navigasi nomor: hijau sudah dijawab, kuning ragu-ragu, putih belum. Beri pembeda selain warna (misalnya label untuk pembaca layar). Di HP, navigasi dibuka sebagai panel dari bawah lewat tombol "Daftar soal".
 - Tombol kembali Android menutup panel atau dialog yang terbuka. Kalau tidak ada yang terbuka, muncul pertanyaan sebelum keluar. Chrome Android melewati pertanyaan itu kalau layar belum disentuh sejak kembali terakhir ditekan, jadi jangan mengandalkannya untuk menyimpan jawaban.
 - `gambar_url` hanya ditampilkan kalau diawali `https://`.
+- `ada_gambar: true` berarti gambar disimpan di Google Drive. Ambil per soal dengan `API.panggil('gambarSoal', { access_token, question_id })`, yang mengembalikan `{ gambar }` berupa data URL. Hanya berlaku selama ujian berjalan dan hanya untuk soal di paket sesi itu.
+- Soal figural: teks opsi kosong, tampilkan "Gambar A" sampai "Gambar E".
 
 ## Timer dan simpan otomatis
 
