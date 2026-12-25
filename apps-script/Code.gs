@@ -29,7 +29,8 @@ var KONFIG = {
   MAKS_IMPORT: 500,
   MAKS_QRIS: 700000,           // panjang data URL, kira-kira gambar 500 KB
   MAKS_GAGAL_PROMO: 10,        // tebakan kode promo yang salah per akun, per 15 menit
-  MIN_BAYAR: 1000              // sisa bayar setelah promo; Midtrans menolak nominal 0
+  MIN_BAYAR: 1000,             // sisa bayar setelah promo; Midtrans menolak nominal 0
+  MAKS_GAMBAR: 1400000         // panjang data URL gambar soal, kira-kira berkas 1 MB
 };
 
 var SKEMA = {
@@ -119,6 +120,7 @@ var AKSI_PUBLIK = {
   checkoutGuest: checkoutGuest_,
   cekPembayaran: cekPembayaran_,
   muatUjian: muatUjian_,
+  gambarSoal: gambarSoal_,
   selesaiUjian: selesaiUjian_
 };
 
@@ -128,6 +130,7 @@ var AKSI_MEMBER = {
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
   pembahasan: pembahasan_,
+  gambarPembahasan: gambarPembahasan_,
   cekPromo: cekPromo_
 };
 
@@ -141,6 +144,11 @@ var AKSI_ADMIN = {
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
   adminHapusSoal: adminHapusSoal_,
+  adminGambarSoal: function (b) {
+    var q = tabel_('Questions').cari('question_id', b.question_id);
+    if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
+    return unduhGambar_(q.gambar_url);
+  },
   adminSimpanQris: adminSimpanQris_,
   adminHapusQris: adminHapusQris_,
   adminPromo: adminPromo_,
@@ -635,11 +643,33 @@ function soalPaket_(packageId) {
   });
 }
 
+/** Gambar di Drive tidak dikirim di sini. Browser mengambilnya per soal lewat gambarSoal atau gambarPembahasan. */
 function soalTanpaKunci_(q) {
+  var drive = Boolean(driveId_(q.gambar_url));
   return {
-    question_id: q.question_id, kategori: q.kategori, pertanyaan: q.pertanyaan, gambar_url: q.gambar_url,
+    question_id: q.question_id, kategori: q.kategori, pertanyaan: q.pertanyaan, gambar_url: drive ? '' : q.gambar_url, ada_gambar: drive,
     opsi: { A: q.opsi_a, B: q.opsi_b, C: q.opsi_c, D: q.opsi_d, E: q.opsi_e }
   };
+}
+
+/** Gambar soal untuk peserta yang ujiannya masih berjalan, hanya soal dari paket sesinya. */
+function gambarSoal_(b) {
+  var s = tabel_('Sessions').cari('access_token', tokenUjian_(b));
+  if (!s) gagal_('TOKEN', 'Sesi ujian tidak ditemukan.');
+  if (s.status !== 'berjalan') gagal_('GAMBAR', 'Ujian ini sudah selesai.');
+  return unduhGambar_(gambarDiPaket_(s.package_id, b.question_id));
+}
+
+function gambarPembahasan_(b, userId) {
+  var r = tabel_('Results').cari('result_id', b.result_id);
+  if (!r || r.user_id !== userId) gagal_('HASIL', 'Hasil ujian tidak ditemukan.');
+  return unduhGambar_(gambarDiPaket_(r.package_id, b.question_id));
+}
+
+function gambarDiPaket_(packageId, questionId) {
+  var q = tabel_('Questions').cari('question_id', questionId);
+  if (!q || q.package_id !== packageId) gagal_('GAMBAR', 'Gambar soal tidak ditemukan.');
+  return q.gambar_url;
 }
 
 function hasilPublik_(r, namaPaket) {
@@ -830,64 +860,170 @@ function adminImportSoal_(b) {
   if (!Array.isArray(daftar) || !daftar.length) gagal_('INPUT', 'Tidak ada soal untuk disimpan.');
   if (daftar.length > KONFIG.MAKS_IMPORT) gagal_('INPUT', 'Maksimal ' + KONFIG.MAKS_IMPORT + ' soal sekali import.');
   var salah = [];
-  var baris = daftar.map(function (s, i) {
+  var hasil = daftar.map(function (s, i) {
     try {
-      return soalKeBaris_(s);
+      return soalKeBaris_(s, false);
     } catch (err) {
       if (!err.kode) throw err;
       salah.push('Soal ' + (i + 1) + ': ' + err.message);
     }
   });
   if (salah.length) gagal_('SOAL', salah.slice(0, 20).join('\n'));
-  return denganKunci_(function () {
-    if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
-    baris.forEach(function (r) {
-      r.question_id = 'Q' + acak_(12);
-      r.package_id = b.package_id;
+  if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
+  // Unggah ke Drive di luar kunci. Kalau penyimpanan gagal, berkasnya dipindah ke sampah.
+  var unggahan = [];
+  try {
+    hasil.forEach(function (h) { if (h.gambar) unggahan.push(h.baris.gambar_url = unggahGambar_(h.gambar)); });
+    return denganKunci_(function () {
+      if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
+      var baris = hasil.map(function (h) {
+        h.baris.question_id = 'Q' + acak_(12);
+        h.baris.package_id = b.package_id;
+        return h.baris;
+      });
+      tabel_('Questions').tambah(baris);
+      return { tersimpan: baris.length };
     });
-    tabel_('Questions').tambah(baris);
-    return { tersimpan: baris.length };
-  });
+  } catch (err) {
+    buangGambar_(unggahan);
+    throw err;
+  }
 }
 
+/** b.soal.gambar: data URL = ganti, '' = hapus, tidak ada = gambar Drive lama dipertahankan selama gambar_url kosong. */
 function adminUbahSoal_(b) {
-  var data = soalKeBaris_(b.soal);
-  return denganKunci_(function () {
-    var t = tabel_('Questions');
-    var q = t.cari('question_id', b.question_id);
-    if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
-    t.ubah(q, data);
-    return { question_id: q.question_id };
-  });
+  var s = b.soal || {}, lama = tabel_('Questions').cari('question_id', b.question_id);
+  if (!lama) gagal_('SOAL', 'Soal tidak ditemukan.');
+  var h = soalKeBaris_(s, Boolean(driveId_(lama.gambar_url)));
+  var pertahankan = (s.gambar === undefined || s.gambar === null) && !h.baris.gambar_url;
+  var baru = h.gambar ? unggahGambar_(h.gambar) : '', buang = [], hasil;
+  try {
+    hasil = denganKunci_(function () {
+      var t = tabel_('Questions'), q = t.cari('question_id', b.question_id);
+      if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
+      h.baris.gambar_url = baru || (pertahankan && driveId_(q.gambar_url) ? q.gambar_url : h.baris.gambar_url);
+      if (q.gambar_url !== h.baris.gambar_url) buang.push(q.gambar_url);
+      t.ubah(q, h.baris);
+      return { question_id: q.question_id };
+    });
+  } catch (err) {
+    if (baru) buangGambar_([baru]);
+    throw err;
+  }
+  buangGambar_(buang);
+  return hasil;
 }
 
 function adminHapusSoal_(b) {
-  return denganKunci_(function () {
+  var url = denganKunci_(function () {
     var t = tabel_('Questions');
     var q = t.cari('question_id', b.question_id);
     if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
     t.hapus(q);
-    return { terhapus: 1 };
+    return q.gambar_url;
   });
+  buangGambar_([url]);
+  return { terhapus: 1 };
 }
 
-function soalKeBaris_(s) {
+/**
+ * Memeriksa satu soal dari admin. @return {baris, gambar}: gambar = {tipe, bytes} kalau ada unggahan baru.
+ * Soal yang bergambar (unggahan, https, atau gambar lama yang dipertahankan) boleh punya teks opsi kosong.
+ */
+function soalKeBaris_(s, adaGambarLama) {
   s = s || {};
+  var mentah = s.gambar === undefined || s.gambar === null ? null : String(s.gambar);
+  var gambar = mentah ? jenisGambar_(mentah) : null;
+  if (mentah && !gambar) gagal_('INPUT', 'Gambar soal harus berkas JPG, PNG, atau WebP yang sah, paling besar 1 MB.');
   var r = {
     kategori: pilih_(s.kategori, KATEGORI, 'Kategori'),
     pertanyaan: teks_(s.pertanyaan, 'Pertanyaan', 1, 10000),
     gambar_url: teks_(s.gambar_url, 'URL gambar', 0, 1000),
     pembahasan: teks_(s.pembahasan, 'Pembahasan', 0, 10000)
   };
+  // Hanya https dari browser. "drive:ID" hanya ditulis server, supaya browser tidak bisa menunjuk berkas Drive lain.
   if (r.gambar_url && !/^https:\/\//i.test(r.gambar_url)) gagal_('INPUT', 'URL gambar harus diawali https://');
+  if (gambar) r.gambar_url = '';
+  var adaGambar = Boolean(gambar || r.gambar_url || (mentah === null && adaGambarLama));
   var kunci = String(s.kunci || '').toLowerCase();
   if (r.kategori !== 'TKP' && HURUF.indexOf(kunci) < 0) gagal_('INPUT', 'Kunci jawaban harus A sampai E.');
   HURUF.forEach(function (h) {
     var H = h.toUpperCase();
-    r['opsi_' + h] = teks_((s.opsi || {})[H], 'Opsi ' + H, 1, 5000);
+    r['opsi_' + h] = teks_((s.opsi || {})[H], 'Opsi ' + H, adaGambar ? 0 : 1, 5000);
     r['poin_' + h] = r.kategori === 'TKP' ? bulat_((s.poin || {})[H], 'Bobot opsi ' + H, 1, 5) : (h === kunci ? 5 : 0);
   });
-  return r;
+  return { baris: r, gambar: gambar };
+}
+
+// ============================================================================
+// GAMBAR SOAL DI GOOGLE DRIVE
+// Izin drive.file: skrip hanya bisa membuka berkas yang dibuatnya sendiri. Berkas tidak pernah dibagikan;
+// peserta menerima isinya lewat server. Semua panggilan Drive di luar denganKunci_.
+// ============================================================================
+
+/** @return {{tipe, bytes}|null} hanya kalau isi berkas benar-benar JPEG, PNG, atau WebP sesuai tipe yang disebut. */
+function jenisGambar_(dataUrl) {
+  if (dataUrl.length > KONFIG.MAKS_GAMBAR) return null;
+  var m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/]+=*)$/.exec(dataUrl);
+  if (!m) return null;
+  var bytes;
+  try { bytes = Utilities.base64Decode(m[2]); } catch (err) { return null; }
+  return jenisBytes_(bytes) === m[1] ? { tipe: m[1], bytes: bytes } : null;
+}
+
+/** Tipe dari tanda tangan awal berkas. SVG dan lainnya tidak dikenali. */
+function jenisBytes_(b) {
+  var h = function (i) { return b[i] & 255; }, teks = function (i) { return String.fromCharCode(h(i), h(i + 1), h(i + 2), h(i + 3)); };
+  if (h(0) === 0x89 && teks(1).slice(0, 3) === 'PNG') return 'image/png';
+  if (h(0) === 0xFF && h(1) === 0xD8 && h(2) === 0xFF) return 'image/jpeg';
+  if (teks(0) === 'RIFF' && teks(8) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+function driveId_(url) {
+  var m = /^drive:([\w-]{10,})$/.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+/** Folder "Gambar Soal Tryout CPNS" dibuat sekali, ID-nya dicatat di Script Properties. */
+function folderGambar_() {
+  var id = prop_('FOLDER_GAMBAR_ID');
+  if (!id) {
+    id = Drive.Files.create({ name: 'Gambar Soal Tryout CPNS', mimeType: 'application/vnd.google-apps.folder' }, null, { fields: 'id' }).id;
+    PropertiesService.getScriptProperties().setProperty('FOLDER_GAMBAR_ID', id);
+  }
+  return id;
+}
+
+/** @return {string} "drive:ID" untuk kolom gambar_url */
+function unggahGambar_(g) {
+  var nama = 'soal-' + acak_(12) + '.' + g.tipe.split('/')[1];
+  var f = Drive.Files.create({ name: nama, mimeType: g.tipe, parents: [folderGambar_()] }, Utilities.newBlob(g.bytes, g.tipe, nama), { fields: 'id' });
+  return 'drive:' + f.id;
+}
+
+/** Memindah berkas ke sampah Drive (bisa dipulihkan 30 hari), kecuali masih dipakai soal lain. */
+function buangGambar_(daftar) {
+  var dipakai = {};
+  tabel_('Questions').semua().forEach(function (q) { dipakai[q.gambar_url] = true; });
+  daftar.forEach(function (url) {
+    if (!driveId_(url) || dipakai[url]) return;
+    try { Drive.Files.update({ trashed: true }, driveId_(url)); } catch (err) { console.warn('Gagal membuang ' + url + ': ' + err); }
+  });
+}
+
+function unduhGambar_(url) {
+  var id = driveId_(url);
+  if (!id) gagal_('GAMBAR', 'Soal ini tidak memiliki gambar.');
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  var bytes = res.getResponseCode() === 200 ? res.getContent() : [], tipe = jenisBytes_(bytes);
+  if (!tipe) {
+    console.error('Gambar ' + id + ' gagal diunduh, HTTP ' + res.getResponseCode());
+    gagal_('GAMBAR', 'Gambar soal belum dapat dimuat. Silakan coba lagi.');
+  }
+  return { gambar: 'data:' + tipe + ';base64,' + Utilities.base64Encode(bytes) };
 }
 
 // ============================================================================
