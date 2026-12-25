@@ -213,6 +213,101 @@ test('Snap gagal: transaksi ditutup dan pesan aman', () => {
   const w = siap(); w.snapGagal = true;
   assert.equal(kode(beli(w)), 'MIDTRANS'); assert.equal(w.baris('Transactions')[0].status, 'expire');
 });
+// ---------- kode promo ----------
+const adminBaru = w => w.post({ action: 'adminLogin', username: 'admin', password: 'rahasia-admin' }).data.token; // token admin hanya 8 jam
+const promo = (w, x = {}) => w.post({ action: 'adminSimpanPromo', token: w.admin, promo: { kode: 'hemat10', jenis: 'persen', besar: 10, package_id: '', maks_pakai: 0, berlaku_sampai: '', status: 'aktif', ...x } });
+const lunasi = (w, t) => w.post(notif(t.order_id, t.amount));
+
+test('promo: potongan persen dan rupiah dihitung server, harga dari browser diabaikan', () => {
+  const w = siap();
+  assert.ok(promo(w).ok);
+  assert.deepEqual(w.post({ action: 'cekPromo', token: w.member = member(w), kode: ' Hemat10 ' }).data.harga, { 'MEMBER-1X': 13500, 'MEMBER-5X': 54000, 'MEMBER-10X': 90000 });
+  const t = beli(w, { kode_promo: 'hemat10', amount: 1, harga: 1 }).data;
+  assert.equal(t.amount, 13500);
+  assert.equal(JSON.parse(w.fetches[0].o.payload).transaction_details.gross_amount, 13500);
+  const trx = w.baris('Transactions')[0];
+  assert.deepEqual([trx.amount, trx.kode_promo, trx.potongan], [13500, 'HEMAT10', 1500]);
+  lunasi(w, t);
+  assert.equal(w.post({ action: 'profil', token: w.member }).data.kuota_tryout, 1);
+  assert.ok(promo(w, { kode: 'POTONG5RB', jenis: 'rupiah', besar: 5000, package_id: 'MEMBER-5X' }).ok);
+  assert.deepEqual(w.post({ action: 'cekPromo', token: w.member, kode: 'potong5rb' }).data.harga, { 'MEMBER-5X': 55000 });
+  assert.equal(kode(beli(w, { kode_promo: 'POTONG5RB' })), 'PROMO'); // bukan untuk paket 1x
+});
+test('promo: sekali per akun, batas pemakaian, kedaluwarsa, nonaktif, dan sisa bayar minimal', () => {
+  const w = siap();
+  assert.ok(promo(w, { maks_pakai: 1 }).ok);
+  lunasi(w, beli(w, { kode_promo: 'HEMAT10' }).data);
+  assert.equal(kode(beli(w, { kode_promo: 'HEMAT10' })), 'PROMO'); // akun yang sama
+  const lain = w.post({ action: 'registrasi', nama: 'Lain', email: 'l@m.id', password: 'password1' }).data.token;
+  assert.equal(kode(beli(w, { token: lain, kode_promo: 'HEMAT10' })), 'PROMO'); // jatah habis
+  assert.equal(w.post({ action: 'adminPromo', token: w.admin }).data[0].terpakai, 1);
+  assert.ok(promo(w, { kode: 'LAMA', berlaku_sampai: '2026-01-01' }).ok);
+  assert.ok(promo(w, { kode: 'MATI', status: 'nonaktif' }).ok);
+  assert.ok(promo(w, { kode: 'HABIS', jenis: 'rupiah', besar: 15000 }).ok);
+  for (const k of ['LAMA', 'MATI', 'TIDAKADA']) assert.equal(kode(beli(w, { token: lain, kode_promo: k })), 'PROMO');
+  assert.equal(kode(beli(w, { token: lain, package_id: 'MEMBER-1X', kode_promo: 'HABIS' })), 'PROMO'); // sisa Rp0
+  assert.ok(beli(w, { token: lain, package_id: 'MEMBER-5X', kode_promo: 'HABIS' }).ok);
+});
+test('promo: checkout ulang dengan pesanan sendiri yang masih menunggu tidak terblokir', () => {
+  const w = siap(); assert.ok(promo(w, { maks_pakai: 1 }).ok);
+  assert.ok(beli(w, { kode_promo: 'HEMAT10' }).ok);
+  assert.ok(beli(w, { kode_promo: 'HEMAT10' }).ok);
+  const lain = w.post({ action: 'registrasi', nama: 'Lain', email: 'l@m.id', password: 'password1' }).data.token;
+  assert.equal(kode(beli(w, { token: lain, kode_promo: 'HEMAT10' })), 'PROMO'); // dipesan orang lain, tunggu 24 jam
+  w.geser = 25 * 3600e3;
+  assert.ok(beli(w, { token: w.post({ action: 'login', email: 'l@m.id', password: 'password1' }).data.token, kode_promo: 'HEMAT10' }).ok);
+});
+test('promo: tebakan kode dibatasi, wajib login, dan validasi admin', () => {
+  const w = siap(), token = member(w);
+  assert.equal(kode(w.post({ action: 'cekPromo', kode: 'X' })), 'LOGIN');
+  for (let i = 0; i < 10; i++) assert.equal(kode(w.post({ action: 'cekPromo', token, kode: 'TEBAK' + i })), 'PROMO');
+  assert.ok(promo(w).ok);
+  assert.equal(kode(w.post({ action: 'cekPromo', token, kode: 'HEMAT10' })), 'BLOKIR');
+  for (const x of [{ kode: 'a b' }, { kode: '=1+1' }, { jenis: 'gratis' }, { besar: 101 }, { besar: 0 }, { package_id: 'KUIS-01' }, { berlaku_sampai: '31-12-2026' }, { maks_pakai: -1 }])
+    assert.equal(kode(promo(w, x)), 'INPUT', JSON.stringify(x));
+  assert.equal(kode(w.post({ action: 'adminSimpanPromo', token, promo: {} })), 'LOGIN');
+  assert.ok(promo(w, { besar: 20 }).ok); // kode sama = ubah, bukan tambah
+  assert.deepEqual(w.post({ action: 'adminPromo', token: w.admin }).data.map(p => [p.kode, p.besar]), [['HEMAT10', 20]]);
+  assert.ok(w.post({ action: 'adminHapusPromo', token: w.admin, kode: 'hemat10' }).ok);
+  assert.equal(w.baris('Promos').length, 0);
+});
+test('promo: database lama tanpa tab Promos dan kolom baru tetap jalan, setup menambah kolom', () => {
+  const w = siap(), t = w.sheets.Transactions.d;
+  delete w.sheets.Promos; t[0] = t[0].slice(0, 12);
+  assert.ok(beli(w).ok);
+  assert.equal(kode(beli(w, { kode_promo: 'HEMAT10' })), 'PROMO');
+  w.ctx.setupDatabase();
+  assert.equal(t[0].slice(-2).join(), 'kode_promo,potongan'); assert.ok(w.sheets.Promos);
+});
+
+// ---------- bersihkan data tamu ----------
+test('hapus data tamu: hanya tamu gratis yang lama, ujian berjalan dan data member aman', () => {
+  const w = siap(), hapus = x => w.post({ action: 'adminHapusTamu', token: adminBaru(w), hari: 30, ...x });
+  const lama = tamu(w, { nama: '=Lama' }).data.access_token; w.post({ action: 'muatUjian', access_token: lama }); w.post({ action: 'selesaiUjian', access_token: lama, jawaban: {} });
+  const belumMulai = tamu(w).data.access_token;
+  w.geser = 31 * 86400e3;
+  const berjalan = tamu(w).data.access_token; w.post({ action: 'muatUjian', access_token: berjalan });
+  const baru = tamu(w).data.access_token;
+  const m = beli(w).data; lunasi(w, m);
+  const s = w.post({ action: 'mulaiUjianMember', token: w.member, package_id: 'UJIAN-01' }).data; w.post({ action: 'selesaiUjian', access_token: s.access_token, jawaban: {} });
+  const awal = ['Transactions', 'Sessions', 'Results'].map(n => w.baris(n).length);
+  assert.deepEqual(hapus({ cek: true }).data, { transaksi: 2, sesi: 1, hasil: 1 });
+  assert.deepEqual(['Transactions', 'Sessions', 'Results'].map(n => w.baris(n).length), awal); // cek tidak menghapus
+  assert.deepEqual(hapus().data, { transaksi: 2, sesi: 1, hasil: 1 });
+  for (const a of [lama, belumMulai]) assert.equal(kode(w.post({ action: 'muatUjian', access_token: a })), 'TOKEN');
+  for (const a of [berjalan, baru]) assert.equal(w.post({ action: 'muatUjian', access_token: a }).data.selesai, false);
+  assert.equal(w.post({ action: 'riwayat', token: w.member }).data.length, 1);
+  assert.equal(w.baris('Transactions').find(t => t.tipe === 'member').status, 'paid');
+  assert.equal(w.baris('Transactions').find(t => t.tipe === 'guest').no_wa, '081234567890'); // nol di depan tetap ada setelah ditulis ulang
+  assert.deepEqual(hapus().data, { transaksi: 0, sesi: 0, hasil: 0 });
+});
+test('hapus data tamu: sesi tamu yang masih berjalan tidak dihapus walau transaksinya lama', () => {
+  const w = siap(), a = tamu(w).data.access_token;
+  w.geser = 2 * 86400e3; w.post({ action: 'muatUjian', access_token: a });
+  assert.deepEqual(w.post({ action: 'adminHapusTamu', token: adminBaru(w), hari: 1 }).data, { transaksi: 0, sesi: 0, hasil: 0 });
+  for (const hari of [0, -1, 'x', 4000]) assert.equal(kode(w.post({ action: 'adminHapusTamu', token: adminBaru(w), hari })), 'INPUT');
+  assert.equal(kode(w.post({ action: 'adminHapusTamu', token: member(w), hari: 1 })), 'LOGIN');
+});
 test('daftarPaket publik dan setup ulang tidak menimpa data', () => {
   const w = siap(); w.ctx.setupDatabase();
   assert.deepEqual(w.get({ action: 'daftarPaket' }).data.map(p => [p.package_id, p.tipe, p.harga, p.jumlah_soal]), 
