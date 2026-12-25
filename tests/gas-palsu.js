@@ -17,6 +17,8 @@ class Sheet {
   getLastRow() { return this.d.length; }
   setFrozenRows() {}
   deleteRow(r) { this.d.splice(r - 1, 1); }
+  deleteRows(r, n) { this.d.splice(r - 1, n); }
+  getMaxRows() { return this.d.length + 100; }
   getRange(r, c, n, m) {
     const s = this, rng = {
       getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => (s.d[r - 1 + i] || [])[c - 1 + j] ?? '')),

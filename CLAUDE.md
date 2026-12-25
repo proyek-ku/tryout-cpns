@@ -8,7 +8,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 
 - Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
 - Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
-- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings`.
+- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings Promos`. Kolom baru selalu ditambahkan di akhir `SKEMA`; `setupDatabase` menambahkannya ke tab lama.
 - Pembayaran: Midtrans Snap, masih **Sandbox**.
 
 Tipe paket (kolom `tipe` di `Packages`):
@@ -28,6 +28,8 @@ Tipe paket (kolom `tipe` di `Packages`):
 - [x] `materi.html`: materi dan rumus cepat SKD dari dokumen Andre, publik, tanpa JavaScript khusus
 - [x] `admin.html`: paket, soal, import massal, transaksi, nilai
 - [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
+- [x] Kode promo (tab `Promos`, hanya paket `member`): persen atau rupiah, satu kali per akun, sisa bayar minimal `KONFIG.MIN_BAYAR`. Potongan dihitung ulang di server di dalam kunci saat checkout.
+- [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
 - [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 
 ## Aturan yang tidak boleh dilanggar

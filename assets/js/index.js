@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const modal = id => bootstrap.Modal.getOrCreateInstance($(id));
 let paket = [], profil = null, modeDaftar = false, paketDipilih = null, setelahMasuk = null, putaran = 0;
+let promo = null; // { kode, harga: { package_id: harga setelah potongan } } dari server
 
 // ---------- contoh soal di halaman depan ----------
 const CONTOH = [
@@ -42,13 +43,39 @@ function gambarPaket() {
   $('isiMember').textContent = !adaSoal ? '' : seragam && ujian.length > 1
     ? `Tersedia ${ujian.length} tryout dengan soal berbeda, masing-masing ${isiUjian(ujian[0])}.`
     : 'Tryout yang dapat Anda kerjakan: ' + ujian.map(p => `${p.nama_paket} (${isiUjian(p)})`).join('; ') + '.';
-  isi('daftarPaket', paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota).map(p => baris(p.nama_paket, [ikon('kuota'), `${p.jumlah_kuota} kali tryout`, ...(p.jumlah_kuota > 1 ? [ikon('bayar'), `${rupiah(Math.round(p.harga / p.jumlah_kuota))} per tryout`] : [])], rupiah(p.harga),
-    el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'))), 'Saat ini belum ada paket yang dibuka.');
+  $('formPromo').hidden = !adaSoal;
+  isi('daftarPaket', paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota).map(p => {
+    const harga = hargaPromo(p) ?? p.harga;
+    return baris(p.nama_paket, [ikon('kuota'), `${p.jumlah_kuota} kali tryout`, ...(p.jumlah_kuota > 1 ? [ikon('bayar'), `${rupiah(Math.round(harga / p.jumlah_kuota))} per tryout`] : [])],
+      hargaPromo(p) == null ? rupiah(p.harga) : el('span', {}, el('small', { class: 'harga-lama' }, el('span', { class: 'visually-hidden' }, 'Harga normal '), el('del', {}, rupiah(p.harga))), el('span', { class: 'visually-hidden' }, ', dengan promo '), rupiah(harga)),
+      el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'));
+  }), 'Saat ini belum ada paket yang dibuka.');
   // Kuis lama yang sudah dimulai member tetap muncul sampai waktunya habis.
   if (profil) isi('daftarMulai', paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p))).map(p => baris(p.nama_paket, rincian(p), '',
     el('button', { type: 'button', class: 'btn btn-utama', disabled: profil.kuota_tryout < 1 && !berjalan(p), onclick: () => bukaMulai(p) }, berjalan(p) ? 'Lanjutkan' : 'Mulai'))), 'Saat ini belum ada tryout yang dibuka.');
 }
 const berjalan = p => Simpan.baca('berjalan', {})[p.package_id] > Date.now();
+const hargaPromo = p => promo ? promo.harga[p.package_id] : undefined;
+
+// ---------- kode promo ----------
+// Harga di layar hanya tampilan. Server menghitung ulang potongannya saat checkout.
+$('formPromo').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  if (!$('promoKode').value.trim()) return pesanSalah(f, 'Silakan isi kode promo terlebih dahulu.');
+  if (!profil) return bukaAkun(true, () => f.requestSubmit());
+  jalankan(f, f.querySelector('[type=submit]'), 'Memeriksa...', async () => {
+    pasangPromo(null);
+    pasangPromo(await API.panggil('cekPromo', denganToken({ kode: $('promoKode').value })));
+  });
+};
+function pasangPromo(p) {
+  promo = p;
+  $('promoInfo').hidden = !p;
+  $('promoInfo').replaceChildren(...(p ? [`Kode ${p.kode} terpasang. Harga di bawah sudah dipotong. `,
+    el('button', { type: 'button', class: 'btn btn-link p-0 align-baseline', onclick: () => { pasangPromo(null); $('promoKode').value = ''; } }, 'Lepas kode')] : []));
+  gambarPaket();
+}
 
 async function muatPaket() {
   try {
@@ -133,6 +160,8 @@ function masuk(p) {
 }
 function keluar() {
   profil = null;
+  promo = null; // promo diperiksa per akun
+  $('promoInfo').hidden = true;
   Simpan.hapus('token');
   Simpan.hapus('berjalan');
   $('pembuka').hidden = $('kuis').hidden = false;
@@ -241,10 +270,11 @@ function beliMember(p, tombol) {
   if (!profil) return bukaAkun(true, () => beliMember(p));
   const semula = tombol && tombol.textContent;
   if (tombol) { tombol.disabled = true; tombol.textContent = 'Menyiapkan...'; }
-  API.panggil('checkoutMember', denganToken({ package_id: p.package_id }))
+  API.panggil('checkoutMember', denganToken({ package_id: p.package_id, kode_promo: hargaPromo(p) != null ? promo.kode : '' }))
     .then(trx => { catatPesanan(trx, p); return bayar(); })
     .catch(e => {
       if (e.kode === 'LOGIN') { keluar(); return bukaAkun(false, () => beliMember(p)); }
+      if (e.kode === 'PROMO') pasangPromo(null);
       bilah(e.message);
     })
     .finally(() => { if (tombol) { tombol.disabled = false; tombol.textContent = semula; } });
@@ -313,6 +343,7 @@ async function pantau(langsung) {
         Simpan.tulis('siap', { access_token: r.access_token, nama_paket: o.nama_paket });
         return tampilSiap();
       }
+      if (promo) { pasangPromo(null); $('promoKode').value = ''; } // satu kode hanya sekali per akun
       bilah(`Pembayaran ${o.nama_paket} berhasil. Terima kasih, kuota Anda sudah ditambahkan.`, ['Tutup', () => bilah('')]);
       return segarkanProfil();
     }

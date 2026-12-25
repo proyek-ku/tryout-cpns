@@ -27,18 +27,22 @@ var KONFIG = {
   MAKS_GAGAL_LOGIN: 5,
   BLOKIR_LOGIN_DETIK: 900,
   MAKS_IMPORT: 500,
-  MAKS_QRIS: 700000            // panjang data URL, kira-kira gambar 500 KB
+  MAKS_QRIS: 700000,           // panjang data URL, kira-kira gambar 500 KB
+  MAKS_GAGAL_PROMO: 10,        // tebakan kode promo yang salah per akun, per 15 menit
+  MIN_BAYAR: 1000              // sisa bayar setelah promo; Midtrans menolak nominal 0
 };
 
 var SKEMA = {
   Users: ['user_id', 'nama', 'email', 'no_wa', 'password_hash', 'kuota_tryout', 'paket_aktif', 'created_at'],
   Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status'],
   Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan'],
-  Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at'],
+  Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at', 'kode_promo', 'potongan'],
   Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai'],
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
   Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
-  Settings: ['kunci', 'nilai']
+  Settings: ['kunci', 'nilai'],
+  // jenis persen/rupiah. package_id kosong = semua paket kuota. maks_pakai 0 = tanpa batas. berlaku_sampai yyyy-MM-dd atau kosong.
+  Promos: ['kode', 'jenis', 'besar', 'package_id', 'maks_pakai', 'berlaku_sampai', 'status', 'created_at']
 };
 
 /**
@@ -63,9 +67,12 @@ function setupDatabase() {
     var kolom = SKEMA[nama];
     if (sheet.getLastRow() > 0) {
       var ada = sheet.getRange(1, 1, 1, kolom.length).getValues()[0].map(String);
-      if (ada.join('|') !== kolom.join('|')) {
+      var n = ada.indexOf('') < 0 ? ada.length : ada.indexOf('');
+      if (!n || ada.slice(0, n).join('|') !== kolom.slice(0, n).join('|') || ada.slice(n).some(Boolean)) {
         throw new Error('Header tab "' + nama + '" tidak sesuai. Perbaiki manual, data tidak saya timpa.');
       }
+      // Kolom baru di akhir skema ditambahkan ke tab lama.
+      if (n < kolom.length) sheet.getRange(1, n + 1, 1, kolom.length - n).setValues([kolom.slice(n)]).setFontWeight('bold');
       return;
     }
     sheet.getRange(1, 1, 1, kolom.length).setValues([kolom]).setFontWeight('bold');
@@ -120,7 +127,8 @@ var AKSI_MEMBER = {
   checkoutMember: checkoutMember_,
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
-  pembahasan: pembahasan_
+  pembahasan: pembahasan_,
+  cekPromo: cekPromo_
 };
 
 var AKSI_ADMIN = {
@@ -134,7 +142,11 @@ var AKSI_ADMIN = {
   adminUbahSoal: adminUbahSoal_,
   adminHapusSoal: adminHapusSoal_,
   adminSimpanQris: adminSimpanQris_,
-  adminHapusQris: adminHapusQris_
+  adminHapusQris: adminHapusQris_,
+  adminPromo: adminPromo_,
+  adminSimpanPromo: adminSimpanPromo_,
+  adminHapusPromo: adminHapusPromo_,
+  adminHapusTamu: adminHapusTamu_
 };
 
 function doGet(e) {
@@ -274,25 +286,32 @@ function sinkronkan_(orderId) {
 
 function nomorOrder_() { return 'TRX-' + Utilities.formatDate(new Date(), KONFIG.ZONA, 'yyMMddHHmmss') + '-' + acak_(8); }
 
-function buatTransaksi_(paket, pembeli) {
+function buatTransaksi_(paket, pembeli, kodePromo) {
   var harga = angka_(paket.harga);
   if (harga <= 0 || harga % 1 !== 0) gagal_('HARGA', 'Harga paket belum diatur dengan benar.');
-  var orderId = nomorOrder_();
+  var orderId = nomorOrder_(), promo = null, potongan = 0;
 
   denganKunci_(function () {
+    // Promo diperiksa di dalam kunci, supaya jatah terakhir tidak terpakai dua orang sekaligus.
+    if (String(kodePromo || '').trim()) {
+      promo = cariPromo_(kodePromo, pembeli.user_id);
+      potongan = potongan_(promo, paket);
+      if (!potongan) gagal_('PROMO', 'Kode promo ini tidak berlaku untuk ' + paket.nama_paket + '.');
+    }
     tabel_('Transactions').tambah([{
       order_id: orderId, tipe: paket.tipe, user_id: pembeli.user_id || '', nama: pembeli.nama, email: pembeli.email,
-      no_wa: pembeli.no_wa, package_id: paket.package_id, amount: harga, status: 'pending',
-      snap_token: '', access_token: '', created_at: iso_(new Date())
+      no_wa: pembeli.no_wa, package_id: paket.package_id, amount: harga - potongan, status: 'pending',
+      snap_token: '', access_token: '', created_at: iso_(new Date()), kode_promo: promo ? promo.kode : '', potongan: potongan
     }]);
   });
+  harga -= potongan;
 
   var pelanggan = { first_name: pembeli.nama };
   if (pembeli.email) pelanggan.email = pembeli.email;
   if (pembeli.no_wa) pelanggan.phone = pembeli.no_wa;
   var r = midtrans_('post', '/snap/v1/transactions', {
     transaction_details: { order_id: orderId, gross_amount: harga },
-    item_details: [{ id: paket.package_id, price: harga, quantity: 1, name: String(paket.nama_paket).slice(0, 50) }],
+    item_details: [{ id: paket.package_id, price: harga, quantity: 1, name: (paket.nama_paket + (promo ? ' promo ' + promo.kode : '')).slice(0, 50) }],
     customer_details: pelanggan,
     expiry: { unit: 'hours', duration: 24 }
   });
@@ -352,7 +371,50 @@ function checkoutGuest_(b) {
 }
 
 function checkoutMember_(b, userId) {
-  return buatTransaksi_(ambilPaket_(b.package_id, 'member'), ambilUser_(userId));
+  return buatTransaksi_(ambilPaket_(b.package_id, 'member'), ambilUser_(userId), b.kode_promo);
+}
+
+// ============================================================================
+// KODE PROMO (hanya paket kuota member)
+// ============================================================================
+
+/** Promo yang boleh dipakai akun ini. Kode yang salah dihitung, supaya kode tidak bisa ditebak beruntun. */
+function cariPromo_(kodeMentah, userId) {
+  var kode = String(kodeMentah || '').trim().toUpperCase();
+  var cache = CacheService.getScriptCache(), kunci = 'promo:' + userId, salah = Number(cache.get(kunci) || 0);
+  if (salah >= KONFIG.MAKS_GAGAL_PROMO) gagal_('BLOKIR', 'Terlalu banyak kode promo yang salah. Silakan coba lagi 15 menit lagi.');
+  var p = /^[A-Z0-9-]{3,20}$/.test(kode) && bukaDatabase_().getSheetByName('Promos') ? tabel_('Promos').cari('kode', kode) : null;
+  if (!p || !aktif_(p)) {
+    cache.put(kunci, String(salah + 1), KONFIG.BLOKIR_LOGIN_DETIK);
+    gagal_('PROMO', 'Kode promo tidak ditemukan.');
+  }
+  if (p.berlaku_sampai && iso_(new Date()).slice(0, 10) > p.berlaku_sampai) gagal_('PROMO', 'Masa berlaku kode promo ini sudah berakhir.');
+  var dipakai = tabel_('Transactions').semua().filter(function (t) { return t.kode_promo === kode; });
+  if (dipakai.some(function (t) { return t.user_id === userId && t.status === 'paid'; })) gagal_('PROMO', 'Anda sudah pernah memakai kode promo ini.');
+  // Pesanan orang lain yang belum dibayar ikut dihitung selama 24 jam, sesuai umur tagihan Snap.
+  var terpakai = dipakai.filter(function (t) {
+    return t.status === 'paid' || (t.status === 'pending' && t.user_id !== userId && Date.parse(t.created_at) > Date.now() - 24 * 3600000);
+  }).length;
+  if (angka_(p.maks_pakai) && terpakai >= angka_(p.maks_pakai)) gagal_('PROMO', 'Kuota kode promo ini sudah habis.');
+  return p;
+}
+
+/** Besar potongan untuk paket ini, 0 kalau tidak berlaku. */
+function potongan_(p, paket) {
+  var harga = angka_(paket.harga);
+  if (p.package_id && p.package_id !== paket.package_id) return 0;
+  var x = p.jenis === 'persen' ? Math.floor(harga * angka_(p.besar) / 100) : Math.min(angka_(p.besar), harga);
+  return harga - x >= KONFIG.MIN_BAYAR ? x : 0;
+}
+
+function cekPromo_(b, userId) {
+  var p = cariPromo_(b.kode, userId), harga = {};
+  tabel_('Packages').semua().forEach(function (k) {
+    var x = k.tipe === 'member' && aktif_(k) ? potongan_(p, k) : 0;
+    if (x) harga[k.package_id] = angka_(k.harga) - x;
+  });
+  if (!Object.keys(harga).length) gagal_('PROMO', 'Kode promo ini tidak berlaku untuk paket yang tersedia.');
+  return { kode: p.kode, harga: harga };
 }
 
 /**
@@ -667,6 +729,72 @@ function tulisQris_(gambar) {
   });
 }
 
+function adminPromo_() {
+  if (!bukaDatabase_().getSheetByName('Promos')) return [];
+  var lunas = tabel_('Transactions').semua().filter(function (t) { return t.status === 'paid' && t.kode_promo; });
+  return tabel_('Promos').semua().map(function (p) {
+    var o = bersih_(p);
+    o.terpakai = lunas.filter(function (t) { return t.kode_promo === p.kode; }).length;
+    return o;
+  });
+}
+
+/** Kode adalah identitas promo: menyimpan kode yang sudah ada berarti mengubahnya. */
+function adminSimpanPromo_(b) {
+  var p = b.promo || {}, jenis = pilih_(p.jenis, ['persen', 'rupiah'], 'Jenis potongan');
+  var data = {
+    kode: String(p.kode || '').trim().toUpperCase(),
+    jenis: jenis,
+    besar: jenis === 'persen' ? bulat_(p.besar, 'Potongan persen', 1, 100) : bulat_(p.besar, 'Potongan rupiah', 1, 100000000),
+    package_id: String(p.package_id || ''),
+    maks_pakai: bulat_(p.maks_pakai, 'Batas pemakaian', 0, 1000000),
+    berlaku_sampai: String(p.berlaku_sampai || ''),
+    status: pilih_(p.status, ['aktif', 'nonaktif'], 'Status')
+  };
+  if (!/^[A-Z0-9-]{3,20}$/.test(data.kode)) gagal_('INPUT', 'Kode promo 3 sampai 20 karakter: huruf, angka, atau tanda hubung.');
+  if (data.berlaku_sampai && !/^\d{4}-\d{2}-\d{2}$/.test(data.berlaku_sampai)) gagal_('INPUT', 'Tanggal berakhir tidak valid.');
+  return denganKunci_(function () {
+    setupDatabase(); // membuat tab Promos dan kolom promo di Transactions kalau belum ada
+    var k = data.package_id && tabel_('Packages').cari('package_id', data.package_id);
+    if (data.package_id && (!k || k.tipe !== 'member')) gagal_('INPUT', 'Promo hanya untuk paket kuota member.');
+    var t = tabel_('Promos'), lama = t.cari('kode', data.kode);
+    if (lama) t.ubah(lama, data);
+    else { data.created_at = iso_(new Date()); t.tambah([data]); }
+    return { kode: data.kode };
+  });
+}
+
+function adminHapusPromo_(b) {
+  return denganKunci_(function () {
+    var t = tabel_('Promos'), p = t.cari('kode', String(b.kode || '').trim().toUpperCase());
+    if (!p) gagal_('PROMO', 'Kode promo tidak ditemukan.');
+    t.hapus(p);
+    return { terhapus: 1 };
+  });
+}
+
+/**
+ * Menghapus transaksi kuis gratis, sesi, dan nilai tamu yang lebih tua dari b.hari hari. Data member, transaksi
+ * berbayar, dan ujian yang masih berjalan tidak disentuh. b.cek = hanya menghitung.
+ */
+function adminHapusTamu_(b) {
+  var batas = Date.now() - bulat_(b.hari, 'Umur data', 1, 3650) * 86400000;
+  return denganKunci_(function () {
+    var tabel = { transaksi: tabel_('Transactions'), sesi: tabel_('Sessions'), hasil: tabel_('Results') }, berjalan = {}, hapus = {}, n = {};
+    tabel.sesi.semua().forEach(function (s) {
+      if (s.status === 'berjalan' && Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000 > Date.now()) berjalan[s.order_id] = true;
+    });
+    tabel.transaksi.semua().forEach(function (t) {
+      if (t.tipe === 'guest' && !t.user_id && angka_(t.amount) === 0 && Date.parse(t.created_at) < batas && !berjalan[t.order_id]) hapus[t.order_id] = true;
+    });
+    var tamuLama = function (x) { return !x.user_id && punya_(hapus, x.order_id); };
+    Object.keys(tabel).forEach(function (k) {
+      n[k] = b.cek ? tabel[k].semua().filter(tamuLama).length : tabel[k].saring(function (x) { return !tamuLama(x); });
+    });
+    return n;
+  });
+}
+
 function adminTransaksi_() {
   return tabel_('Transactions').semua().reverse().slice(0, 500).map(function (t) {
     var o = bersih_(t);
@@ -805,17 +933,29 @@ function tabel_(nama) {
     },
     ubah: function (o, perubahan) {
       Object.keys(perubahan).forEach(function (k) { o[k] = perubahan[k]; });
-      sheet.getRange(o._baris, 1, 1, kolom.length).setValues([kolom.map(function (k) {
-        return sel_(KOLOM_ANGKA[k] && o[k] !== '' ? Number(o[k]) : o[k]);
-      })]);
+      sheet.getRange(o._baris, 1, 1, kolom.length).setValues([baris(o)]);
     },
-    hapus: function (o) { sheet.deleteRow(o._baris); }
+    hapus: function (o) { sheet.deleteRow(o._baris); },
+    /** Menyisakan baris yang lolos simpan(o) dengan sekali tulis, jauh lebih cepat dari hapus() berulang. @return jumlah terhapus */
+    saring: function (simpan) {
+      var data = semua(), tetap = data.filter(simpan), n = sheet.getLastRow() - 1;
+      if (tetap.length === data.length) return 0;
+      if (tetap.length) sheet.getRange(2, 1, tetap.length, kolom.length).setValues(tetap.map(baris));
+      // Sheets menolak menghapus semua baris yang tidak dibekukan, jadi sisakan satu baris kosong.
+      if (sheet.getMaxRows() === n + 1) sheet.insertRowsAfter(n + 1, 1);
+      sheet.deleteRows(2 + tetap.length, n - tetap.length);
+      return data.length - tetap.length;
+    }
   };
+
+  function baris(o) {
+    return kolom.map(function (k) { return sel_(KOLOM_ANGKA[k] && o[k] !== '' ? Number(o[k]) : o[k]); });
+  }
 }
 
 var KOLOM_ANGKA = {};
 ['kuota_tryout', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'amount',
-  'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor'].forEach(function (k) { KOLOM_ANGKA[k] = true; });
+  'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'potongan', 'besar', 'maks_pakai'].forEach(function (k) { KOLOM_ANGKA[k] = true; });
 
 /**
  * Teks diberi awalan apostrof supaya disimpan apa adanya. Tanpa ini "=IMPORTXML(..)"

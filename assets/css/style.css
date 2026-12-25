@@ -53,6 +53,13 @@ button.pilihan:hover { background: var(--kabut); }
 .harga { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .baris .btn { min-width: 8.5rem; }
 .kosong { padding: 1.1rem 0; margin: 0; color: var(--redup); }
+.harga-lama { display: block; font-size: .95rem; font-weight: 400; color: var(--redup); }
+.promo { max-width: 30rem; margin: 0 0 1.5rem; }
+.promo-isi { display: flex; gap: .5rem; }
+.promo-isi .form-control { text-transform: uppercase; letter-spacing: .04em; }
+.promo-isi .btn { flex: none; }
+.promo-info { margin: .6rem 0 0; color: var(--hijau); font-weight: 700; }
+.promo-info .btn-link { min-height: 0; font-weight: 400; }
 .nilai { --bs-table-bg: transparent; max-width: 52rem; }
 .nilai th .ikon { color: var(--biru); margin-right: .5rem; }
 .nilai th[scope=row] { white-space: nowrap; }
@@ -128,6 +135,8 @@ button.pilihan:hover { background: var(--kabut); }
 .form-select { border-color: var(--redup); border-radius: 4px; min-height: 48px; font-size: 1rem; }
 .nav-link { min-height: 48px; min-width: 48px; }
 .kabar { background: #e0f2eb; padding: .7rem 1rem; border-radius: 4px; }
+.kode-promo { text-transform: uppercase; letter-spacing: .04em; }
+.bersih { max-width: 40rem; margin-top: 2.5rem; padding-top: 1.5rem; border-top: 2px solid var(--tinta); }
 textarea.teks-import { min-height: 28rem; font-size: 1rem; }
 .pra { padding: .9rem 0; border-top: 1px solid var(--garis); }
 .pra.ada-salah { border-left: 4px solid var(--merah); padding-left: 1rem; }

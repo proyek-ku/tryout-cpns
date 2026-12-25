@@ -87,6 +87,16 @@ const MUAT = {
       p.status === 'aktif' ? 'Aktif' : 'Nonaktif', tautan('Ubah', () => bukaPaket(p))
     ]), 'Belum ada paket. Tambahkan paket pertama.');
   }),
+  promo: () => isi('isiPromo', async () => {
+    const hariIni = new Date().toLocaleDateString('sv'); // yyyy-mm-dd waktu lokal
+    return tabel(['Kode', 'Potongan', 'Berlaku untuk', 'Terpakai', 'Sampai', 'Status', ''], (await admin('adminPromo')).map(p => [
+      el('strong', {}, p.kode), p.jenis === 'persen' ? p.besar + '%' : rupiah(p.besar), p.package_id ? namaPaket(p.package_id) : 'Semua paket kuota',
+      p.maks_pakai ? `${p.terpakai} dari ${p.maks_pakai}` : String(p.terpakai),
+      p.berlaku_sampai ? new Date(p.berlaku_sampai + 'T00:00').toLocaleDateString('id-ID', { dateStyle: 'medium' }) : 'Tanpa batas',
+      p.status !== 'aktif' ? 'Nonaktif' : p.berlaku_sampai && p.berlaku_sampai < hariIni ? 'Berakhir' : p.maks_pakai && p.terpakai >= p.maks_pakai ? 'Habis' : el('td', { class: 'lulus' }, 'Aktif'),
+      el('span', { class: 'text-nowrap' }, tautan('Ubah', () => bukaPromo(p)), tautan('Hapus', () => hapusPromo(p)))
+    ]), 'Belum ada kode promo. Tambahkan kode pertama.');
+  }),
   soal: () => isi('isiSoal', async () => {
     const id = $('soalPaket').value;
     $('jumlahSoal').textContent = '';
@@ -102,7 +112,7 @@ const MUAT = {
   }),
   import: () => pratinjau(),
   transaksi: () => isi('isiTransaksi', async () => tabel(['Waktu', 'Pembeli', 'Paket', 'Jumlah', 'Status', ''], (await admin('adminTransaksi')).map(t => [
-    tanggal(t.created_at), el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email)), namaPaket(t.package_id), rupiah(t.amount),
+    tanggal(t.created_at), el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email)), namaPaket(t.package_id), t.kode_promo ? el('span', {}, rupiah(t.amount), el('br'), el('small', {}, `Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)) : rupiah(t.amount),
     el('td', { class: t.status === 'paid' ? 'lulus' : '' }, { paid: 'Lunas', pending: 'Menunggu', expire: 'Kedaluwarsa' }[t.status] || t.status),
     t.status !== 'paid' ? tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token ? tautan('Salin link ujian', e => salinLink(t, e.currentTarget)) : ''
   ]), 'Belum ada transaksi.')),
@@ -161,6 +171,38 @@ function isiPilihan() {
     s.replaceChildren(...paket.filter(p => p.tipe !== 'member').map(p => el('option', { value: p.package_id }, `${p.nama_paket} - ${JENIS[p.tipe]}`)));
     if ([...s.options].some(o => o.value === lama)) s.value = lama;
   });
+}
+
+// ---------- kode promo ----------
+const PROMO_BAWAAN = { kode: '', jenis: 'persen', besar: '', package_id: '', maks_pakai: 0, berlaku_sampai: '', status: 'aktif' };
+$('btnPromoBaru').onclick = () => bukaPromo(null);
+function bukaPromo(p) {
+  const f = $('formPromo');
+  $('judulPromo').textContent = p ? 'Ubah kode promo' : 'Tambah kode promo';
+  $('prPaket').replaceChildren(el('option', { value: '' }, 'Semua paket kuota'),
+    ...paket.filter(x => x.tipe === 'member').map(x => el('option', { value: x.package_id }, `${x.nama_paket} (${rupiah(x.harga)})`)));
+  for (const [k, v] of Object.entries(PROMO_BAWAAN)) f.elements[k].value = p ? p[k] : v;
+  $('prKode').readOnly = Boolean(p); // kode dipakai sebagai identitas dan tercatat di transaksi
+  pesanSalah(f, '');
+  modal('modalPromo').show();
+}
+$('formPromo').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    const r = await admin('adminSimpanPromo', { promo: Object.fromEntries(Object.keys(PROMO_BAWAAN).map(k => [k, f.elements[k].value])) });
+    modal('modalPromo').hide();
+    kabar(`Kode ${r.kode} tersimpan.`);
+    MUAT.promo();
+  });
+};
+function hapusPromo(p) {
+  tanyaHapus(`Hapus kode ${p.kode}?`, 'Kode ini tidak bisa dipakai lagi setelah dihapus. Riwayat transaksi yang memakainya tetap tersimpan.',
+    'Kalau hanya ingin menghentikan sementara, ubah statusnya menjadi Nonaktif.', 'Hapus kode', async () => {
+      await admin('adminHapusPromo', { kode: p.kode });
+      kabar(`Kode ${p.kode} dihapus.`);
+      MUAT.promo();
+    });
 }
 
 // ---------- soal satuan ----------
@@ -356,6 +398,21 @@ async function sinkron(t) {
     MUAT.transaksi();
   } catch (e) { kabar(e.message); }
 }
+// Dihitung dulu, baru dihapus setelah admin melihat jumlahnya.
+$('formBersih').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget, hari = $('bHari').value;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menghitung...', async () => {
+    const n = await admin('adminHapusTamu', { hari, cek: true });
+    if (!n.transaksi && !n.sesi && !n.hasil) return kabar(`Tidak ada data tamu yang lebih lama dari ${hari} hari.`);
+    tanyaHapus('Hapus data tamu?', `${n.transaksi} transaksi kuis gratis, ${n.sesi} sesi ujian, dan ${n.hasil} nilai tamu yang lebih lama dari ${hari} hari.`,
+      'Data yang dihapus tidak bisa dikembalikan.', 'Hapus data tamu', async () => {
+        const r = await admin('adminHapusTamu', { hari });
+        kabar(`Terhapus ${r.transaksi} transaksi, ${r.sesi} sesi, dan ${r.hasil} nilai tamu.`);
+        MUAT.transaksi();
+      });
+  });
+};
 async function salinLink(t, tombol) {
   const url = new URL('ujian#' + t.access_token, location.href).href;
   try { await navigator.clipboard.writeText(url); tombol.textContent = 'Tersalin'; } catch { kabar('Link ujian: ' + url); }

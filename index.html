@@ -6,19 +6,19 @@
 <title>Tryout CPNS: latihan SKD dengan sistem CAT</title>
 <meta name="description" content="Latihan SKD CPNS dengan tampilan ujian CAT, batas waktu, serta skor TWK, TIU, dan TKP yang langsung tampil setelah selesai.">
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="assets/img/logo.svg?v=7" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/img/ikon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=6" rel="stylesheet">
+<link href="assets/css/style.css?v=7" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=6#logo"/></svg>Tryout CPNS</a>
+    <a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=7#logo"/></svg>Tryout CPNS</a>
     <nav class="d-flex align-items-center gap-2" aria-label="Akun">
       <span id="navNama" class="d-none d-sm-inline"></span>
       <button id="btnMasuk" class="btn btn-garis" type="button">Masuk</button>
@@ -55,7 +55,7 @@
     <div class="container">
       <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
         <div><h1 class="h2 mb-1" id="dashNama"></h1><p class="mb-0" id="dashPaket"></p></div>
-        <p class="kuota mb-0"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=6#kuota"/></svg><strong id="dashKuota">0</strong> kuota tryout</p>
+        <p class="kuota mb-0"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=7#kuota"/></svg><strong id="dashKuota">0</strong> kuota tryout</p>
       </div>
       <h2 class="h4">Mulai tryout</h2>
       <div id="daftarMulai" class="daftar mb-5"></div>
@@ -77,6 +77,12 @@
       <h2>Paket member</h2>
       <p>Paket ini memerlukan akun, sehingga Anda akan diminta mendaftar atau masuk sebelum membayar. Satu kuota berlaku untuk satu kali tryout khusus member, lengkap dengan riwayat skor dan pembahasan setiap soal.</p>
       <p id="isiMember" hidden></p>
+      <form id="formPromo" class="promo" novalidate hidden>
+        <label class="form-label" for="promoKode">Punya kode promo?</label>
+        <div class="promo-isi"><input class="form-control" id="promoKode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" enterkeyhint="done"><button class="btn btn-garis" type="submit">Pakai kode</button></div>
+        <p id="promoInfo" class="promo-info" role="status" hidden></p>
+        <p class="salah" role="alert" hidden></p>
+      </form>
       <div id="daftarPaket" class="daftar"><p class="kosong">Memuat daftar paket...</p></div>
     </div>
   </section>
@@ -95,9 +101,9 @@
       <table class="table nilai">
         <thead><tr><th scope="col">Bagian</th><th scope="col">Yang diuji</th><th scope="col">Poin</th></tr></thead>
         <tbody>
-          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=6#twk"/></svg>TWK</th><td>Wawasan kebangsaan</td><td>Benar 5, salah atau kosong 0</td></tr>
-          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=6#tiu"/></svg>TIU</th><td>Kemampuan verbal, angka, dan figural</td><td>Benar 5, salah atau kosong 0</td></tr>
-          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=6#tkp"/></svg>TKP</th><td>Karakteristik pribadi</td><td>Setiap pilihan bernilai 1 sampai 5, kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=7#twk"/></svg>TWK</th><td>Wawasan kebangsaan</td><td>Benar 5, salah atau kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=7#tiu"/></svg>TIU</th><td>Kemampuan verbal, angka, dan figural</td><td>Benar 5, salah atau kosong 0</td></tr>
+          <tr><th scope="row"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=7#tkp"/></svg>TKP</th><td>Karakteristik pribadi</td><td>Setiap pilihan bernilai 1 sampai 5, kosong 0</td></tr>
         </tbody>
       </table>
       <p class="mb-0">Anda dinyatakan lulus jika nilai ketiga bagian mencapai nilai ambang batas (passing grade) masing-masing.</p>
@@ -150,8 +156,8 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=6"></script>
-<script src="assets/js/api.js?v=6"></script>
-<script src="assets/js/index.js?v=6"></script>
+<script src="assets/js/config.js?v=7"></script>
+<script src="assets/js/api.js?v=7"></script>
+<script src="assets/js/index.js?v=7"></script>
 </body>
 </html>
