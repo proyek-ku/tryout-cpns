@@ -54,8 +54,16 @@ Paket kuota baru bisa dibeli kalau ada ujian khusus member yang aktif dan sudah 
    - `MIDTRANS_IS_PRODUCTION`: `false`
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD`: minimal 10 karakter
-2. Jalankan fungsi `setupDatabase`, setujui izin yang diminta. Opsional: jalankan `isiPaketContoh` untuk mengisi lima paket contoh. Soalnya dimasukkan sendiri lewat panel admin.
+2. Jalankan fungsi `setupDatabase`, setujui izin yang diminta: Sheets, koneksi keluar, dan Google Drive khusus berkas yang dibuat skrip ini (`drive.file`). Layanan lanjutan Drive API v3 sudah tercantum di `appsscript.json`. Opsional: jalankan `isiPaketContoh` untuk mengisi lima paket contoh. Soalnya dimasukkan sendiri lewat panel admin.
 3. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhiran `/exec`.
 4. Dashboard Midtrans (Sandbox) > Settings > Payment > Notification URL: tempel URL `/exec`.
+
+## Gambar soal
+
+Gambar yang diunggah dari panel admin disimpan privat di folder Drive "Gambar Soal Tryout CPNS". Folder dibuat otomatis saat gambar pertama diunggah, dan ID-nya dicatat di Script Property `FOLDER_GAMBAR_ID`. Jangan bagikan folder atau berkasnya. Peserta menerima gambar lewat server setelah token sesinya diperiksa. Kolom `gambar_url` berisi `drive:ID` untuk gambar ini, atau alamat `https://` untuk gambar lama. Gambar yang diganti atau soalnya dihapus dipindah ke sampah Drive.
+
+Import massal soal figural: tulis baris `GAMBAR: nama-berkas.png`, lalu pilih berkasnya di tab Import soal. Baris A sampai E boleh tidak ditulis karena pilihannya ada di gambar.
+
+## Setelah mengubah Code.gs
 
 Setiap kali `Code.gs` berubah: Deploy > Manage deployments > Edit > New version, supaya URL tetap sama.
