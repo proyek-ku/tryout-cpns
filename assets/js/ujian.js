@@ -61,6 +61,8 @@ async function muat() {
   ubah({});
   if (!history.state?.ujian) history.pushState({ ujian: true }, ''); // supaya tombol kembali bertanya dulu
   $('namaPeserta').textContent = r.nama;
+  $('infoBatas').textContent = new Date(r.waktu_batas).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  $('infoJumlah').textContent = r.soal.length;
   gambarNomor();
   layar('layarSoal');
   tampilSoal(simpanan.posisi || 0);
@@ -92,7 +94,7 @@ function tampilSoal(i) {
   const q = data.soal[i];
   ubah({ posisi: i });
   $('kategoriAktif').replaceChildren(ikon(q.kategori.toLowerCase()), `${q.kategori}, ${data.nama_paket}`);
-  $('judulSoal').textContent = `Soal ${i + 1} dari ${data.soal.length}`;
+  $('judulSoal').replaceChildren(`Soal nomor ${i + 1}`, el('span', { class: 'chip-kategori' }, q.kategori));
   $('teksSoal').textContent = q.pertanyaan;
   const alt = `Gambar soal ${i + 1}`;
   $('gambarSoal').replaceChildren(...(q.ada_gambar ? [gambarSoal(() => ambilGambar(q), alt)] : GAMBAR_SAH.test(q.gambar_url) ? [gambarSoal(q.gambar_url, alt)] : []));
@@ -104,7 +106,6 @@ function tampilSoal(i) {
   const lanjut = data.soal[i + 1];
   if (lanjut?.ada_gambar) ambilGambar(lanjut).catch(() => { /* dicoba lagi saat soalnya dibuka */ });
   $('btnSebelum').disabled = i === 0;
-  $('btnLanjut').textContent = i === data.soal.length - 1 ? 'Selesai' : 'Lanjut';
   segarkan();
 }
 /** Gambar Drive diambil sekali per soal dan disimpan di memori. Yang gagal boleh dicoba lagi. */
@@ -125,10 +126,9 @@ function pindah(i) {
 }
 
 // ---------- navigasi nomor ----------
+// Seperti CAT: nomor bersambung dalam satu petak, kategori hanya tampil di judul soal.
 function gambarNomor() {
-  const grup = {};
-  data.soal.forEach((q, i) => (grup[q.kategori] ||= []).push(el('button', { type: 'button', class: 'nomor', 'data-i': i, onclick: () => pindah(i) }, i + 1)));
-  $('nomorSoal').replaceChildren(...Object.entries(grup).flatMap(([k, isi]) => [el('h2', { class: 'nav-kategori' }, k), el('div', { class: 'nomor-petak' }, ...isi)]));
+  $('nomorSoal').replaceChildren(...data.soal.map((q, i) => el('button', { type: 'button', class: 'nomor', 'data-i': i, onclick: () => pindah(i) }, i + 1)));
 }
 function hitung() {
   const n = { kosong: 0, ragu: 0, hijau: 0, kuning: 0, putih: 0 };
@@ -148,18 +148,24 @@ function segarkan() {
     p.classList.toggle('dipilih', radio.checked);
   }
   $('btnRagu').setAttribute('aria-pressed', String(Boolean(ragu()[aktif])));
+  // Istilah tombol mengikuti layar CAT. Jawaban sendiri sudah tersimpan sejak dipilih.
+  $('btnLanjut').textContent = simpanan.posisi === data.soal.length - 1 ? 'Selesai ujian' : jawaban()[aktif] ? 'Simpan dan lanjutkan' : 'Lewatkan soal ini';
   for (const b of $('nomorSoal').querySelectorAll('.nomor')) {
     const i = Number(b.dataset.i), id = data.soal[i].question_id, isi = Boolean(jawaban()[id]), r = Boolean(ragu()[id]);
     b.classList.toggle('kuning', r);
     b.classList.toggle('hijau', isi && !r);
-    b.setAttribute('aria-label', `Soal ${i + 1}, ${isi ? 'sudah dijawab' : 'belum dijawab'}${r ? ', ragu-ragu' : ''}`);
+    b.setAttribute('aria-label', `Soal ${i + 1} ${data.soal[i].kategori}, ${isi ? 'sudah dijawab' : 'belum dijawab'}${r ? ', ragu-ragu' : ''}`);
     if (i === simpanan.posisi) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
   const n = hitung();
   $('keterangan').replaceChildren(...[['hijau', 'Sudah dijawab', n.hijau], ['kuning', 'Ragu-ragu', n.kuning], ['', 'Belum dijawab', n.putih]]
     .map(([warna, teks, jumlah]) => el('li', {}, el('span', { class: 'nomor contoh ' + warna, 'aria-hidden': 'true' }), `${teks}: ${jumlah}`)));
-  $('teksNav').textContent = 'Daftar soal';
-  $('btnNav').setAttribute('aria-label', `Daftar soal, ${data.soal.length - n.kosong} dari ${data.soal.length} sudah dijawab`);
+  const terjawab = data.soal.length - n.kosong;
+  $('infoSudah').textContent = terjawab;
+  $('infoBelum').textContent = n.kosong;
+  $('progres').textContent = `Terjawab ${terjawab} dari ${data.soal.length} soal`;
+  $('teksNav').textContent = `${terjawab}/${data.soal.length} dijawab`;
+  $('btnNav').setAttribute('aria-label', `Nomor soal, ${terjawab} dari ${data.soal.length} sudah dijawab`);
 }
 const panel = () => bootstrap.Offcanvas.getOrCreateInstance($('panelNav'));
 
@@ -258,6 +264,20 @@ $('btnRagu').onclick = () => {
   segarkan();
 };
 $('btnNav').onclick = () => panel().show();
+// Ukuran tulisan soal berlaku untuk semua ujian di browser ini.
+const UKURAN = 5;
+let ukuran = Simpan.baca('ukuranSoal', 1);
+function aturUkuran(beda) {
+  const lama = Number.isInteger(ukuran) ? ukuran : 1; // simpanan rusak kembali ke ukuran biasa
+  ukuran = Math.min(Math.max(lama + beda, 0), UKURAN - 1);
+  Simpan.tulis('ukuranSoal', ukuran);
+  $('badanSoal').dataset.ukuran = ukuran;
+  $('btnKecil').disabled = ukuran === 0;
+  $('btnBesar').disabled = ukuran === UKURAN - 1;
+}
+$('btnKecil').onclick = () => aturUkuran(-1);
+$('btnBesar').onclick = () => aturUkuran(1);
+aturUkuran(0);
 // Panel ditutup dulu, baru dialog dibuka, supaya keduanya tidak berebut fokus.
 $('btnSelesai').onclick = () => {
   if (!$('panelNav').classList.contains('show')) return konfirmasi();
