@@ -13,8 +13,10 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 
 ## Layar
 
-- Header: logo, nama peserta, kategori aktif, timer mundur. Selalu menempel di atas.
-- Satu soal per layar, tombol Sebelumnya, Ragu-ragu, Lanjut. Di HP ketiganya menempel di bawah layar.
+- Header: logo, nama peserta, kategori aktif, timer mundur. Selalu menempel di atas. Di desktop ditambah batas waktu, jumlah soal, sudah dijawab, dan belum dijawab.
+- Tampilan meniru tata letak CAT (tanpa logo atau nama instansi): latar abu-abu, panel soal berkepala "Soal nomor N" dengan label kategori, pilihan berupa baris bergaris, tombol di kaki panel.
+- Satu soal per layar, tombol Sebelumnya, Ragu-ragu (kuning), dan tombol lanjut. Tulisan tombol lanjut mengikuti CAT: "Lewatkan soal ini" kalau belum dijawab, "Simpan dan lanjutkan" kalau sudah, "Selesai ujian" di soal terakhir. Di HP ketiganya menempel di bawah layar.
+- Panel "Nomor soal": tombol ukuran tulisan A− dan A+ (5 tingkat, disimpan di `Simpan` kunci `ukuranSoal`, berlaku untuk semua ujian), jumlah terjawab, petak nomor bersambung tanpa dipisah kategori (10 kolom di desktop dengan mouse, 5 kolom di layar sentuh lebar), keterangan warna, tombol Selesai ujian (hijau).
 - Opsi bisa diketuk di seluruh barisnya.
 - Navigasi nomor: hijau sudah dijawab, kuning ragu-ragu, putih belum. Beri pembeda selain warna (misalnya label untuk pembaca layar). Di HP, navigasi dibuka sebagai panel dari bawah lewat tombol "Daftar soal".
 - Tombol kembali Android menutup panel atau dialog yang terbuka. Kalau tidak ada yang terbuka, muncul pertanyaan sebelum keluar. Chrome Android melewati pertanyaan itu kalau layar belum disentuh sejak kembali terakhir ditekan, jadi jangan mengandalkannya untuk menyimpan jawaban.
