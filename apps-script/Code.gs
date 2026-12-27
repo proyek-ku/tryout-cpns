@@ -144,6 +144,7 @@ var AKSI_MEMBER = {
   konfirmasiQris: konfirmasiQris_,
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
+  riwayatBeli: riwayatBeli_,
   pembahasan: pembahasan_,
   gambarPembahasan: gambarPembahasan_,
   cekPromo: cekPromo_
@@ -792,6 +793,27 @@ function ambilUser_(userId) {
   var u = tabel_('Users').cari('user_id', userId);
   if (!u) gagal_('LOGIN', 'Akun tidak ditemukan. Silakan login lagi.');
   return u;
+}
+
+/** Pembelian paket milik member ini, terbaru di depan. snap_token hanya disertakan untuk pesanan yang masih bisa dibayar. */
+function riwayatBeli_(b, userId) {
+  ambilUser_(userId);
+  var paket = petaPaket_();
+  return tabel_('Transactions').semua().filter(function (t) { return t.user_id === userId && t.tipe === 'member'; }).reverse().slice(0, 100).map(function (t) {
+    var p = paket[t.package_id] || {}, amount = angka_(t.amount), dasar = angka_(p.harga) - angka_(t.potongan);
+    // Tagihan yang tidak dibayar dalam 24 jam baru ditandai expire saat statusnya diperiksa.
+    var status = t.status === 'pending' && !t.dikonfirmasi && !masihBaru_(t, 1) ? 'expire' : t.status;
+    var o = {
+      order_id: t.order_id, nama_paket: p.nama_paket || 'Paket kuota', jumlah_kuota: angka_(p.jumlah_kuota), amount: amount, status: status,
+      metode: t.metode || 'midtrans', created_at: t.created_at, dikonfirmasi: Boolean(t.dikonfirmasi), kode_promo: t.kode_promo, potongan: angka_(t.potongan)
+    };
+    if (status === 'pending' && t.snap_token) {
+      o.snap_token = t.snap_token;
+      // Harga sebelum kode unik. Kalau harga paketnya sudah diganti admin, rinciannya tidak bisa dipastikan lagi.
+      o.harga = Math.abs(amount - dasar) <= KONFIG.KODE_UNIK_MAKS ? dasar : amount;
+    }
+    return o;
+  });
 }
 
 function riwayat_(b, userId) {

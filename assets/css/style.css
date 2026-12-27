@@ -124,7 +124,7 @@ button.pilihan:hover { background: var(--kabut); }
 .tiket-kuota strong { font-size: 2.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .dash-isi { padding-top: 1.75rem; padding-bottom: 3rem; }
 .dash-isi h2 { margin-bottom: 1rem; }
-#riwayatSkor { margin-top: 2.5rem; }
+#riwayatSkor, #riwayatBeli { margin-top: 2.5rem; }
 .pilih-tryout { display: grid; gap: 1.25rem; }
 .petak-tryout { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; }
 .petak-tryout .nomor { height: 3.75rem; font-size: 1.35rem; }
@@ -177,6 +177,11 @@ button.pilihan:hover { background: var(--kabut); }
 .riwayat-judul p { color: var(--redup); }
 .riwayat-total { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; color: var(--warna); }
 .riwayat-total strong { font-size: 1.5rem; line-height: 1.1; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.riwayat-total.tunggu { color: #7a5200; }
+.riwayat-total small { font-size: .95rem; font-weight: 400; color: var(--redup); }
+.daftar-beli .riwayat-total { grid-column: 2; }
+.daftar-beli .riwayat-total span { max-width: 11rem; text-align: right; line-height: 1.25; }
+.daftar-beli .nomor-pesanan { font-size: .9rem; overflow-wrap: anywhere; }
 #riwayat .ket-kkm { margin-bottom: 1.1rem; }
 
 /* pembahasan */
@@ -237,6 +242,7 @@ button.pilihan:hover { background: var(--kabut); }
   .tiket .harga, .tiket > .btn { margin-top: 0; }
   .tautan-materi { grid-template-columns: 1fr 1fr; }
   .daftar-riwayat > li { grid-template-columns: 13rem 5.5rem 1fr auto; gap: 2rem; align-items: center; }
+  .daftar-beli > li { grid-template-columns: minmax(0, 1fr) auto 14rem; align-items: center; }
   .daftar-riwayat .grafik, .daftar-riwayat .btn { grid-column: auto; }
   .btn-penuh { width: auto; }
 }

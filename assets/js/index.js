@@ -209,6 +209,7 @@ function masuk(p) {
   $('dashKuota').textContent = p.kuota_tryout;
   gambarPaket();
   muatRiwayat();
+  muatPembelian();
 }
 function keluar() {
   profil = null;
@@ -251,6 +252,26 @@ async function muatRiwayat() {
         grafikNilai(x, soalPaket(x), true),
         el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': 'Buka pembahasan ' + x.nama_paket, onclick: () => bukaBahas(x) }, 'Pembahasan')))),
       r.length > RIWAYAT_AWAL ? el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: e => { w.querySelectorAll('li[hidden]').forEach(b => { b.hidden = false; }); e.currentTarget.remove(); } }, `Tampilkan semua (${r.length})`) : '');
+  } catch (e) {
+    w.replaceChildren(el('p', { class: 'kosong' }, e.message));
+  }
+}
+const STATUS_BELI = { paid: ['Lunas', 'lulus'], pending: ['Menunggu pembayaran', 'tunggu'], expire: ['Kedaluwarsa', ''], ditolak: ['Pembayaran belum ditemukan', 'gagal'] };
+const CARA_BAYAR = { qris: 'QRIS', midtrans: 'Midtrans', manual: 'Transfer atau tunai' };
+async function muatPembelian() {
+  const w = $('pembelian');
+  try {
+    const r = await API.panggil('riwayatBeli', denganToken());
+    if (!r.length) return w.replaceChildren(el('p', { class: 'kosong' }, 'Belum ada pembelian. Paket yang Anda beli akan tercatat di sini.'));
+    w.replaceChildren(el('ol', { class: 'daftar-riwayat daftar-beli' }, ...r.map((x, i) => {
+      const [teks, warna] = x.status === 'pending' && x.dikonfirmasi ? ['Sedang diperiksa', 'tunggu'] : STATUS_BELI[x.status] || [x.status, ''];
+      return el('li', { hidden: i >= RIWAYAT_AWAL },
+        el('div', { class: 'riwayat-judul' }, el('h3', {}, x.nama_paket), el('p', {}, `${tanggal(x.created_at)}, ${CARA_BAYAR[x.metode] || x.metode}`),
+          x.potongan > 0 && el('p', {}, `Promo ${x.kode_promo}, hemat ${rupiah(x.potongan)}`), el('p', { class: 'nomor-pesanan' }, 'Nomor pesanan ' + x.order_id)),
+        el('p', { class: 'riwayat-total ' + warna }, el('strong', {}, rupiah(x.amount)), el('span', {}, teks), x.status === 'paid' && x.jumlah_kuota > 0 && el('small', {}, `+${x.jumlah_kuota} kuota`)),
+        x.snap_token && el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': `${x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'} ${x.nama_paket}`, onclick: () => { catatPesanan(x, x); bayar(); } }, x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'));
+    })),
+    r.length > RIWAYAT_AWAL ? el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: e => { w.querySelectorAll('li[hidden]').forEach(b => { b.hidden = false; }); e.currentTarget.remove(); } }, `Tampilkan semua (${r.length})`) : '');
   } catch (e) {
     w.replaceChildren(el('p', { class: 'kosong' }, e.message));
   }
@@ -351,7 +372,7 @@ function beliMember(p, tombol) {
   const semula = tombol && tombol.textContent;
   if (tombol) { tombol.disabled = true; tombol.textContent = 'Menyiapkan...'; }
   API.panggil('checkoutMember', denganToken({ package_id: p.package_id, kode_promo: hargaPromo(p) != null ? promo.kode : '' }))
-    .then(trx => { catatPesanan(trx, p); return bayar(); })
+    .then(trx => { catatPesanan(trx, p); muatPembelian(); return bayar(); })
     .catch(e => {
       if (e.kode === 'LOGIN') { keluar(); return bukaAkun(false, () => beliMember(p)); }
       if (e.kode === 'PROMO') pasangPromo(null);
@@ -477,6 +498,7 @@ async function konfirmasiQris() {
   const o = Simpan.baca('pesanan');
   await API.panggil('konfirmasiQris', denganToken({ order_id: o.order_id }));
   Simpan.tulis('pesanan', { ...o, dikonfirmasi: true });
+  muatPembelian();
   tampilPesanan();
   pantau();
 }
@@ -541,6 +563,7 @@ async function pantau(langsung) {
       return segarkanProfil();
     }
     if (qris && r && (r.status === 'ditolak' || r.status === 'expire')) {
+      if (profil) muatPembelian();
       return bilah(r.status === 'ditolak'
         ? `Admin belum menemukan pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)}. Jika Anda sudah membayar, silakan kirim konfirmasi ulang.`
         : `Pesanan ${o.nama_paket} sudah lewat 24 jam. Jika Anda sudah membayar ${rupiah(o.amount)}, silakan kirim konfirmasi.`,

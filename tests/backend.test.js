@@ -475,6 +475,16 @@ test('QRIS paket: kuota hanya bertambah setelah admin setuju, dan hanya sekali',
   assert.equal(konfirmasi(w, t.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
   assert.equal(cekBayar(w, t).data.status, 'paid');
 });
+test('riwayat pembelian: hanya milik sendiri, terbaru di depan, dan token bayar hanya untuk yang masih bisa dibayar', () => {
+  const w = siap(); w.member = member(w); const beliku = (token = w.member) => w.post({ action: 'riwayatBeli', token }).data;
+  assert.deepEqual(beliku(), []); assert.equal(kode(w.post({ action: 'riwayatBeli' })), 'LOGIN');
+  const m = beli(w).data; aturBayar(w); assert.ok(promo(w).ok);
+  const q = beli(w, { package_id: 'MEMBER-5X', kode_promo: 'HEMAT10' }).data; tamu(w); beli(w, { token: orangLain(w) });
+  let r = beliku(); assert.deepEqual(r.map(x => [x.nama_paket, x.metode, x.status, x.jumlah_kuota]), [['Paket 5x Tryout', 'qris', 'pending', 5], ['Sekali Ujian', 'midtrans', 'pending', 1]]);
+  assert.deepEqual([r[0].order_id, r[0].snap_token, r[0].harga, r[0].amount, r[0].potongan, r[0].kode_promo], [q.order_id, q.snap_token, 54000, q.amount, 6000, 'HEMAT10']); assert.equal(r[1].snap_token, m.snap_token);
+  putuskan(w, q.order_id); [r] = beliku(); assert.equal(r.status, 'paid'); assert.ok(!('snap_token' in r)); for (const k of ['email', 'no_wa', 'user_id', 'access_token']) assert.ok(!(k in r), k);
+  w.geser = 25 * 3600e3; assert.equal(beliku()[1].status, 'expire'); assert.ok(!('snap_token' in beliku()[1]));
+});
 // ---------- ACC otomatis dari notifikasi HP ----------
 const rp = n => 'Rp' + String(n).replace(/\B(?=(\d{3})+$)/g, '.');
 const kunciHp = w => w.post({ action: 'adminKunciHp', token: adminBaru(w) }).data.kunci;

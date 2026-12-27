@@ -38,6 +38,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Belum dicoba dengan notifikasi DANA asli, jadi kata-kata di `uangMasuk_` mungkin perlu disesuaikan.
 - [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [x] Grup soal, kocok per paket (`kocok` di `Packages`: `TWK TIU TKP OPSI`), dan salin soal ke kuis lain. Tesnya di `tests/kelola.test.js`.
+- [x] Riwayat pembelian di dashboard member (`riwayatBeli_`), termasuk melanjutkan pembayaran yang belum selesai.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
