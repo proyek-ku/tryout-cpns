@@ -502,6 +502,10 @@ test('ACC otomatis: nominal yang sama persis melunasi satu kali, kiriman ulang t
   assert.equal(kode(putuskan(w, t.order_id)), 'TRANSAKSI'); assert.equal(kuota(w), 5);
   assert.deepEqual(catatan(w).daftar.map(k => k.hasil), ['sudah', 'lunas', 'tak_cocok']); assert.equal(catatan(w).daftar[1].order_id, t.order_id);
 });
+test('ACC otomatis: bentuk notifikasi DANA Bisnis yang asli dikenali', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const kunci = kunciHp(w), t = beli(w).data;
+  assert.equal(kabarHp(w, kunci, `Pembayaran Masuk ${rp(t.amount)} diterima di TOKO UJI`).isi, 'lunas'); assert.equal(kuota(w), 1);
+});
 test('ACC otomatis: kunci salah, belum aktif, diganti, atau dimatikan tidak melunasi apa pun, dan kuncinya tidak pernah dibaca ulang', () => {
   const w = siap(); aturBayar(w); w.member = member(w); const t = beli(w).data, isi = `Kamu menerima ${rp(t.amount)}`;
   for (const k of ['', 'null', 'undefined', 'x']) assert.equal(kabarHp(w, k, isi).isi, 'kunci salah');

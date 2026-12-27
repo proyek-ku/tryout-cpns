@@ -35,7 +35,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
 - [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Belum dicoba dengan uang sungguhan.
-- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Belum dicoba dengan notifikasi DANA asli, jadi kata-kata di `uangMasuk_` mungkin perlu disesuaikan.
+- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Notifikasi DANA Bisnis berjudul "Pembayaran Masuk" dan berisi "Rp1.406 diterima di NAMA USAHA". Bentuk itu sudah dikenali dan ada tesnya, tetapi kiriman dari HP pemilik belum terbukti sampai.
 - [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [x] Grup soal, kocok per paket (`kocok` di `Packages`: `TWK TIU TKP OPSI`), dan salin soal ke kuis lain. Tesnya di `tests/kelola.test.js`.
 - [x] Riwayat pembelian di dashboard member (`riwayatBeli_`), termasuk melanjutkan pembayaran yang belum selesai.
