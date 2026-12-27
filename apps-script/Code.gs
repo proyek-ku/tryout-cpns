@@ -37,10 +37,12 @@ var KONFIG = {
 
 var SKEMA = {
   Users: ['user_id', 'nama', 'email', 'no_wa', 'password_hash', 'kuota_tryout', 'paket_aktif', 'created_at'],
+  // Paket yang dihapus admin tetap ada sebagai baris berstatus "dihapus", supaya nama dan KKM-nya terbaca di data lama.
   Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status'],
   Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan'],
   Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at', 'kode_promo', 'potongan', 'metode', 'dikonfirmasi'],
-  Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai'],
+  // kkm_* = nilai ambang batas saat ujian selesai, kosong di hasil lama. diubah = waktu terakhir diubah tangan oleh admin.
+  Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai', 'kkm_twk', 'kkm_tiu', 'kkm_tkp', 'diubah'],
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
   Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
   // metode_bayar qris/midtrans untuk paket member. qris dan qris_paket menyimpan jumlah pecahan gambarnya.
@@ -140,11 +142,22 @@ var AKSI_MEMBER = {
 };
 
 var AKSI_ADMIN = {
-  adminPaket: function () { return tabel_('Packages').semua().map(bersih_); },
+  adminPaket: adminPaket_,
   adminSimpanPaket: adminSimpanPaket_,
+  adminHapusPaket: adminHapusPaket_,
   adminTransaksi: adminTransaksi_,
   adminSinkronTransaksi: adminSinkronTransaksi_,
+  adminPesananManual: adminPesananManual_,
+  adminUbahTransaksi: adminUbahTransaksi_,
+  adminHapusTransaksi: adminHapusTransaksi_,
   adminHasil: adminHasil_,
+  adminUbahHasil: adminUbahHasil_,
+  adminHapusHasil: adminHapusHasil_,
+  adminHitungUlang: adminHitungUlang_,
+  adminMember: adminMember_,
+  adminSimpanMember: adminSimpanMember_,
+  adminSandiMember: adminSandiMember_,
+  adminHapusMember: adminHapusMember_,
   adminSoal: adminSoal_,
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
@@ -252,7 +265,7 @@ function terapkanStatus_(n) {
     var t = trx.cari('order_id', n.order_id);
     if (!t) return null;
     if (t.status === 'paid') return 'paid';
-    if (t.metode === 'qris') return t.status; // hanya admin yang memutuskan, tidak pernah lewat Midtrans
+    if (t.metode) return t.status; // qris dan manual hanya diputuskan admin, tidak pernah lewat Midtrans
     if (Number(n.gross_amount) !== Number(t.amount)) {
       console.error('Nominal tidak cocok untuk ' + t.order_id + ': ' + n.gross_amount + ' vs ' + t.amount);
       return t.status;
@@ -278,7 +291,10 @@ function lunasiMember_(t) {
   var users = tabel_('Users');
   var u = users.cari('user_id', t.user_id);
   var p = tabel_('Packages').cari('package_id', t.package_id);
-  if (!u || !p) throw new Error('User/paket hilang untuk order lunas ' + t.order_id);
+  if (!u || !p) {
+    console.error('User/paket hilang untuk order lunas ' + t.order_id);
+    gagal_('TRANSAKSI', 'Member atau paket untuk pesanan ini sudah dihapus, jadi kuotanya tidak bisa ditambahkan.');
+  }
   users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) + angka_(p.jumlah_kuota), paket_aktif: p.nama_paket });
   tabel_('Transactions').ubah(t, { status: 'paid' });
 }
@@ -563,14 +579,18 @@ function registrasi_(b) {
     no_wa: wa_(b.no_wa),
     kuota_tryout: 0, paket_aktif: '', created_at: iso_(new Date())
   };
-  var sandi = String(b.password || '');
-  if (sandi.length < 8 || sandi.length > 128) gagal_('INPUT', 'Password minimal 8 karakter.');
-  data.password_hash = hashSandi_(sandi);
+  data.password_hash = hashSandi_(sandiBaru_(b.password));
   denganKunci_(function () {
     if (tabel_('Users').cari('email', data.email)) gagal_('EMAIL', 'Email sudah terdaftar. Silakan login.');
     tabel_('Users').tambah([data]);
   });
   return sesiMember_(data);
+}
+
+function sandiBaru_(v) {
+  var sandi = String(v || '');
+  if (sandi.length < 8 || sandi.length > 128) gagal_('INPUT', 'Password harus 8 sampai 128 karakter.');
+  return sandi;
 }
 
 function login_(b) {
@@ -607,9 +627,9 @@ function ambilUser_(userId) {
 }
 
 function riwayat_(b, userId) {
-  var nama = petaNamaPaket_();
+  var paket = petaPaket_();
   return tabel_('Results').semua().filter(function (r) { return r.user_id === userId; }).reverse().map(function (r) {
-    return hasilPublik_(r, nama[r.package_id]);
+    return hasilPublik_(r, paket[r.package_id]);
   });
 }
 
@@ -618,7 +638,7 @@ function pembahasan_(b, userId) {
   if (!r || r.user_id !== userId) gagal_('HASIL', 'Hasil ujian tidak ditemukan.');
   var jawaban = JSON.parse(r.jawaban_json || '{}');
   return {
-    hasil: hasilPublik_(r, petaNamaPaket_()[r.package_id]),
+    hasil: hasilPublik_(r, petaPaket_()[r.package_id]),
     soal: soalPaket_(r.package_id).map(function (q) {
       var o = soalTanpaKunci_(q);
       o.poin = {};
@@ -677,14 +697,14 @@ function muatUjian_(b) {
       if (ada) return ada;
       var t = tabel_('Transactions').cari('access_token', token);
       if (!t || t.status !== 'paid') gagal_('TOKEN', 'Link ujian tidak valid.');
-      var p = tabel_('Packages').cari('package_id', t.package_id);
-      if (!p) gagal_('PAKET', 'Paket ujian tidak ditemukan. Hubungi admin.');
+      var p = paketAda_(t.package_id);
+      if (!p) gagal_('PAKET', 'Paket ujian ini sudah tidak tersedia. Silakan hubungi admin.');
       return bukaSesi_(p, { access_token: token, order_id: t.order_id, user_id: '', nama: t.nama });
     });
   }
   var paket = tabel_('Packages').cari('package_id', s.package_id) || {};
   if (s.status === 'selesai') {
-    return { selesai: true, hasil: hasilPublik_(tabel_('Results').cari('order_id', s.order_id), paket.nama_paket) };
+    return { selesai: true, hasil: hasilPublik_(tabel_('Results').cari('order_id', s.order_id) || hasilDihapus_(), paket) };
   }
   return {
     selesai: false,
@@ -705,26 +725,28 @@ function selesaiUjian_(b) {
     if (!s) gagal_('TOKEN', 'Sesi ujian tidak ditemukan.');
     var paket = tabel_('Packages').cari('package_id', s.package_id);
     var lama = tabel_('Results').cari('order_id', s.order_id);
-    if (lama) return hasilPublik_(lama, paket && paket.nama_paket);
+    if (lama) return hasilPublik_(lama, paket);
+    if (s.status === 'selesai') hasilDihapus_();
     if (!paket) gagal_('PAKET', 'Paket ujian tidak ditemukan. Hubungi admin.');
     if (Date.now() > Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000) {
       gagal_('WAKTU', 'Batas waktu pengiriman jawaban sudah lewat.');
     }
-    var nilai = hitungSkor_(soalPaket_(s.package_id), b.jawaban, paket);
-    var r = {
+    var skor = hitungSkor_(soalPaket_(s.package_id), b.jawaban);
+    var r = Object.assign({
       result_id: 'HSL-' + acak_(12), order_id: s.order_id, user_id: s.user_id, nama: s.nama, package_id: s.package_id,
-      skor_twk: nilai.TWK, skor_tiu: nilai.TIU, skor_tkp: nilai.TKP, total_skor: nilai.TWK + nilai.TIU + nilai.TKP,
-      status_lulus: nilai.lulus ? 'Lulus' : 'Tidak Lulus',
-      jawaban_json: JSON.stringify(nilai.jawaban), waktu_selesai: iso_(new Date())
-    };
+      jawaban_json: JSON.stringify(skor.jawaban), waktu_selesai: iso_(new Date())
+    }, kolomNilai_(skor, kkm_({}, paket)));
     tabel_('Results').tambah([r]);
     sesi.ubah(s, { status: 'selesai' });
-    return hasilPublik_(r, paket.nama_paket);
+    return hasilPublik_(r, paket);
   });
 }
 
+/** Sesi yang selesai tetapi tidak punya hasil berarti nilainya dihapus admin. Tidak boleh dinilai ulang. */
+function hasilDihapus_() { gagal_('HASIL', 'Hasil ujian ini sudah dihapus oleh admin.'); }
+
 /** TWK/TIU: poin tersimpan 5 untuk kunci dan 0 untuk lainnya. TKP: 1-5. Kosong = 0. */
-function hitungSkor_(soal, jawaban, paket) {
+function hitungSkor_(soal, jawaban) {
   var masuk = jawaban && typeof jawaban === 'object' ? jawaban : {};
   var n = { TWK: 0, TIU: 0, TKP: 0, jawaban: {} };
   soal.forEach(function (q) {
@@ -733,8 +755,22 @@ function hitungSkor_(soal, jawaban, paket) {
     n[q.kategori] += angka_(q['poin_' + h]);
     n.jawaban[q.question_id] = h.toUpperCase();
   });
-  n.lulus = n.TWK >= angka_(paket.passing_twk) && n.TIU >= angka_(paket.passing_tiu) && n.TKP >= angka_(paket.passing_tkp);
   return n;
+}
+
+/** KKM sebuah hasil: yang tercatat saat ujian selesai, atau passing paketnya untuk hasil lama. null kalau keduanya tidak ada. */
+function kkm_(r, paket) {
+  if (r.kkm_twk !== undefined && r.kkm_twk !== '') return { TWK: angka_(r.kkm_twk), TIU: angka_(r.kkm_tiu), TKP: angka_(r.kkm_tkp) };
+  return paket ? { TWK: angka_(paket.passing_twk), TIU: angka_(paket.passing_tiu), TKP: angka_(paket.passing_tkp) } : null;
+}
+
+/** Satu-satunya tempat total dan status lulus ditentukan. @return kolom nilai untuk tab Results */
+function kolomNilai_(skor, kkm) {
+  return {
+    skor_twk: skor.TWK, skor_tiu: skor.TIU, skor_tkp: skor.TKP, total_skor: skor.TWK + skor.TIU + skor.TKP,
+    status_lulus: KATEGORI.every(function (k) { return skor[k] >= kkm[k]; }) ? 'Lulus' : 'Tidak Lulus',
+    kkm_twk: kkm.TWK, kkm_tiu: kkm.TIU, kkm_tkp: kkm.TKP
+  };
 }
 
 function soalPaket_(packageId) {
@@ -774,9 +810,11 @@ function gambarDiPaket_(packageId, questionId) {
   return q.gambar_url;
 }
 
-function hasilPublik_(r, namaPaket) {
+function hasilPublik_(r, paket) {
+  var kkm = kkm_(r, paket) || { TWK: null, TIU: null, TKP: null };
   return {
-    result_id: r.result_id, nama: r.nama, nama_paket: namaPaket || '',
+    result_id: r.result_id, nama: r.nama, nama_paket: paket ? paket.nama_paket : '',
+    kkm_twk: kkm.TWK, kkm_tiu: kkm.TIU, kkm_tkp: kkm.TKP,
     skor_twk: angka_(r.skor_twk), skor_tiu: angka_(r.skor_tiu), skor_tkp: angka_(r.skor_tkp), total_skor: angka_(r.total_skor),
     status_lulus: r.status_lulus, waktu_selesai: r.waktu_selesai
   };
@@ -791,6 +829,54 @@ function tokenUjian_(b) {
 // ============================================================================
 // ADMIN
 // ============================================================================
+
+/** Paket yang belum dihapus admin. */
+function paketAda_(id) {
+  var p = tabel_('Packages').cari('package_id', id);
+  return p && p.status !== 'dihapus' ? p : null;
+}
+
+function adminPaket_() {
+  var jumlah = {};
+  tabel_('Questions').semua().forEach(function (q) {
+    var n = jumlah[q.package_id] = jumlah[q.package_id] || { TWK: 0, TIU: 0, TKP: 0 };
+    if (punya_(n, q.kategori)) n[q.kategori]++;
+  });
+  return tabel_('Packages').semua().filter(function (p) { return p.status !== 'dihapus'; }).map(function (p) {
+    return Object.assign(bersih_(p), { soal: jumlah[p.package_id] || { TWK: 0, TIU: 0, TKP: 0 } });
+  });
+}
+
+/**
+ * Soal dan gambarnya benar-benar dihapus. Baris paketnya hanya ditandai "dihapus": nama dan KKM-nya masih dibaca
+ * hasil dan transaksi lama, dan tagihan yang baru dibayar belakangan tetap bisa menambah kuota.
+ */
+function adminHapusPaket_(b) {
+  var gambar = [], n = denganKunci_(function () {
+    var p = paketAda_(b.package_id);
+    if (!p) gagal_('PAKET', 'Paket tidak ditemukan.');
+    if (aktif_(p)) gagal_('PAKET', 'Paket ini masih aktif. Ubah statusnya menjadi Nonaktif dulu.');
+    if (adaUjianBerjalan_('package_id', p.package_id)) gagal_('PAKET', 'Masih ada peserta yang mengerjakan paket ini. Coba lagi setelah ujiannya selesai.');
+    var jumlah = tabel_('Questions').saring(function (q) {
+      if (q.package_id !== p.package_id) return true;
+      gambar.push(q.gambar_url);
+      return false;
+    });
+    tabel_('Packages').ubah(p, { status: 'dihapus' });
+    return jumlah;
+  });
+  buangGambar_(gambar);
+  return { soal: n };
+}
+
+/** Belum dikirim dan jawabannya masih bisa diterima server. */
+function sesiBerjalan_(s) {
+  return s.status === 'berjalan' && Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000 > Date.now();
+}
+
+function adaUjianBerjalan_(kolom, nilai) {
+  return tabel_('Sessions').semua().some(function (s) { return s[kolom] === nilai && sesiBerjalan_(s); });
+}
 
 function adminSimpanPaket_(b) {
   var p = b.paket || {};
@@ -810,7 +896,7 @@ function adminSimpanPaket_(b) {
   return denganKunci_(function () {
     var t = tabel_('Packages');
     if (p.package_id) {
-      var lama = t.cari('package_id', p.package_id);
+      var lama = paketAda_(p.package_id);
       if (!lama) gagal_('PAKET', 'Paket tidak ditemukan.');
       t.ubah(lama, data);
       return { package_id: lama.package_id };
@@ -920,7 +1006,7 @@ function adminSimpanPromo_(b) {
   if (data.berlaku_sampai && !/^\d{4}-\d{2}-\d{2}$/.test(data.berlaku_sampai)) gagal_('INPUT', 'Tanggal berakhir tidak valid.');
   return denganKunci_(function () {
     setupDatabase(); // membuat tab Promos dan kolom promo di Transactions kalau belum ada
-    var k = data.package_id && tabel_('Packages').cari('package_id', data.package_id);
+    var k = data.package_id && paketAda_(data.package_id);
     if (data.package_id && (!k || k.tipe !== 'member')) gagal_('INPUT', 'Promo hanya untuk paket kuota member.');
     var t = tabel_('Promos'), lama = t.cari('kode', data.kode);
     if (lama) t.ubah(lama, data);
@@ -947,7 +1033,7 @@ function adminHapusTamu_(b) {
   return denganKunci_(function () {
     var tabel = { transaksi: tabel_('Transactions'), sesi: tabel_('Sessions'), hasil: tabel_('Results') }, berjalan = {}, hapus = {}, n = {};
     tabel.sesi.semua().forEach(function (s) {
-      if (s.status === 'berjalan' && Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000 > Date.now()) berjalan[s.order_id] = true;
+      if (sesiBerjalan_(s)) berjalan[s.order_id] = true;
     });
     tabel.transaksi.semua().forEach(function (t) {
       if (t.tipe === 'guest' && !t.user_id && angka_(t.amount) === 0 && Date.parse(t.created_at) < batas && !berjalan[t.order_id]) hapus[t.order_id] = true;
@@ -960,26 +1046,206 @@ function adminHapusTamu_(b) {
   });
 }
 
-function adminTransaksi_() {
-  return tabel_('Transactions').semua().reverse().slice(0, 500).map(function (t) {
+/** Yang terbaru dulu, paling banyak maks. b.cari menjangkau semua baris, juga yang tidak muat di daftar terbaru. */
+function daftarAdmin_(nama, b, maks, ubah, kolom) {
+  var kata = String(b.cari || '').toLowerCase().split(/\s+/).filter(Boolean);
+  var semua = tabel_(nama).semua().reverse().map(ubah);
+  if (kata.length) semua = semua.filter(function (o) {
+    var teks = kolom.map(function (k) { return o[k]; }).join(' ').toLowerCase();
+    return kata.every(function (x) { return teks.indexOf(x) >= 0; });
+  });
+  return semua.slice(0, maks);
+}
+
+function adminTransaksi_(b) {
+  var paket = petaPaket_();
+  return daftarAdmin_('Transactions', b, 500, function (t) {
     var o = bersih_(t);
+    o.nama_paket = (paket[t.package_id] || {}).nama_paket || t.package_id;
     delete o.snap_token;
     return o;
+  }, ['nama', 'email', 'no_wa', 'order_id', 'nama_paket', 'kode_promo']);
+}
+
+/**
+ * Pembayaran lewat transfer atau tunai yang uangnya sudah diterima admin, jadi langsung lunas. b.ref dibuat sekali
+ * per formulir dan disimpan di snap_token, supaya kirim ulang saat jaringan putus tidak menambah kuota dua kali.
+ */
+function adminPesananManual_(b) {
+  var amount = bulat_(b.amount, 'Nominal', 0, 100000000), ref = String(b.ref || '');
+  if (!/^[\w-]{8,64}$/.test(ref)) gagal_('INPUT', 'Formulir tidak valid. Buka ulang formulir pesanan.');
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions'), t = trx.cari('snap_token', 'manual-' + ref);
+    if (!t) {
+      var u = tabel_('Users').cari('user_id', b.user_id), p = paketAda_(b.package_id);
+      if (!u) gagal_('MEMBER', 'Pilih member yang terdaftar.');
+      if (!p || p.tipe !== 'member') gagal_('PAKET', 'Pilih paket kuota member.');
+      var id = nomorOrder_();
+      trx.tambah([{
+        order_id: id, tipe: p.tipe, user_id: u.user_id, nama: u.nama, email: u.email, no_wa: u.no_wa, package_id: p.package_id,
+        amount: amount, status: 'pending', snap_token: 'manual-' + ref, access_token: '', created_at: iso_(new Date()), metode: 'manual'
+      }]);
+      t = trx.cari('order_id', id);
+    }
+    if (t.user_id !== String(b.user_id) || t.package_id !== String(b.package_id) || angka_(t.amount) !== amount) {
+      gagal_('TRANSAKSI', 'Pesanan dari formulir ini sudah tersimpan untuk ' + t.nama + '. Tutup lalu buka formulir baru.');
+    }
+    if (t.status !== 'paid') lunasiMember_(t);
+    return { order_id: t.order_id, kuota_tryout: angka_((tabel_('Users').cari('user_id', t.user_id) || {}).kuota_tryout) };
   });
+}
+
+/** Hanya data pembeli. Status, nominal, dan paket tidak bisa diubah: lunas hanya lewat webhook, Midtrans, atau persetujuan QRIS. */
+function adminUbahTransaksi_(b) {
+  var data = { nama: teks_(b.nama, 'Nama', 2, 100), email: email_(b.email, false), no_wa: wa_(b.no_wa) };
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions');
+    trx.ubah(cariWajib_(trx, 'order_id', b.order_id, 'TRANSAKSI', 'Transaksi tidak ditemukan.'), data);
+    return { order_id: String(b.order_id) };
+  });
+}
+
+/** Kuota member sengaja tidak disentuh. */
+function adminHapusTransaksi_(b) {
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions');
+    trx.hapus(cariWajib_(trx, 'order_id', b.order_id, 'TRANSAKSI', 'Transaksi tidak ditemukan.'));
+    return { terhapus: 1 };
+  });
+}
+
+function cariWajib_(t, kolom, nilai, kode, pesan) {
+  var o = t.cari(kolom, nilai);
+  if (!o) gagal_(kode, pesan);
+  return o;
 }
 
 function adminSinkronTransaksi_(b) {
   var id = String(b.order_id || '');
   var t = tabel_('Transactions').cari('order_id', id);
-  if (!t || t.metode === 'qris') gagal_('TRANSAKSI', 'Transaksi Midtrans tidak ditemukan.');
+  if (!t || t.metode) gagal_('TRANSAKSI', 'Transaksi Midtrans tidak ditemukan.');
   sinkronkan_(id);
   return { status: tabel_('Transactions').cari('order_id', id).status };
 }
 
-function adminHasil_() {
-  var nama = petaNamaPaket_();
-  return tabel_('Results').semua().reverse().slice(0, 1000).map(function (r) {
-    return hasilPublik_(r, nama[r.package_id]);
+function adminHasil_(b) {
+  var paket = petaPaket_();
+  return daftarAdmin_('Results', b, 1000, function (r) {
+    return Object.assign(hasilPublik_(r, paket[r.package_id]), { package_id: r.package_id, diubah: r.diubah });
+  }, ['nama', 'nama_paket', 'status_lulus']);
+}
+
+function adminUbahHasil_(b) {
+  var nama = teks_(b.nama, 'Nama', 2, 100);
+  var skor = { TWK: bulat_(b.skor_twk, 'Nilai TWK', 0, 1000), TIU: bulat_(b.skor_tiu, 'Nilai TIU', 0, 1000), TKP: bulat_(b.skor_tkp, 'Nilai TKP', 0, 1000) };
+  return denganKunci_(function () {
+    var t = tabel_('Results'), r = cariWajib_(t, 'result_id', b.result_id, 'HASIL', 'Nilai tidak ditemukan.');
+    t.ubah(r, Object.assign({ nama: nama, diubah: iso_(new Date()) }, kolomNilai_(skor, kkmWajib_(r, petaPaket_()))));
+    return { status_lulus: r.status_lulus, total_skor: angka_(r.total_skor) };
+  });
+}
+
+function kkmWajib_(r, paket) {
+  return kkm_(r, paket[r.package_id]) || gagal_('PAKET', 'KKM nilai ini tidak diketahui karena paketnya sudah tidak ada di database.');
+}
+
+function adminHapusHasil_(b) {
+  return denganKunci_(function () {
+    var t = tabel_('Results');
+    t.hapus(cariWajib_(t, 'result_id', b.result_id, 'HASIL', 'Nilai tidak ditemukan.'));
+    return { terhapus: 1 };
+  });
+}
+
+/**
+ * Menilai ulang jawaban tersimpan dengan kunci terbaru, memakai KKM yang tercatat di hasilnya.
+ * b.result_id = satu nilai, juga yang pernah diubah tangan. b.package_id = semua nilai paket itu, kecuali yang diubah
+ * tangan. Nilai yang soal terjawabnya sudah dihapus tidak disentuh, karena skornya pasti turun tanpa sebab.
+ */
+function adminHitungUlang_(b) {
+  return denganKunci_(function () {
+    var t = tabel_('Results'), paket = petaPaket_(), soal = {}, n = { dihitung: 0, berubah: 0, dilewati: 0 };
+    var daftar = b.result_id ? [cariWajib_(t, 'result_id', b.result_id, 'HASIL', 'Nilai tidak ditemukan.')]
+      : t.semua().filter(function (r) { return r.package_id === String(b.package_id || ''); });
+    if (!daftar.length) gagal_('HASIL', 'Belum ada nilai untuk paket ini.');
+    daftar.forEach(function (r) {
+      var isi = soal[r.package_id] = soal[r.package_id] || soalPaket_(r.package_id);
+      var jawaban = jawabanTersimpan_(r, isi);
+      if (!jawaban || (!b.result_id && r.diubah)) { n.dilewati++; return; }
+      var baru = Object.assign({ diubah: '' }, kolomNilai_(hitungSkor_(isi, jawaban), kkmWajib_(r, paket)));
+      n.dihitung++;
+      if (KATEGORI.some(function (k) { k = 'skor_' + k.toLowerCase(); return angka_(r[k]) !== baru[k]; }) || r.status_lulus !== baru.status_lulus) n.berubah++;
+      else if (!r.diubah) return; // tidak ada yang perlu ditulis
+      t.ubah(r, baru);
+    });
+    if (b.result_id && n.dilewati) gagal_('SOAL', 'Tidak bisa dihitung ulang: sebagian soal yang dijawab peserta ini sudah dihapus.');
+    return n;
+  });
+}
+
+/** null kalau jawabannya tidak tersimpan, atau salah satu soal yang dijawab sudah tidak ada. */
+function jawabanTersimpan_(r, soal) {
+  var ada = {}, jawaban;
+  try { jawaban = JSON.parse(r.jawaban_json); } catch (err) { return null; }
+  soal.forEach(function (q) { ada[q.question_id] = true; });
+  return jawaban && Object.keys(jawaban).every(function (id) { return punya_(ada, id); }) ? jawaban : null;
+}
+
+// ---------- member ----------
+
+/** Hash password tidak pernah ikut terkirim. */
+function adminMember_(b) {
+  return daftarAdmin_('Users', b, 1000, function (u) {
+    var o = bersih_(u);
+    delete o.password_hash;
+    return o;
+  }, ['nama', 'email', 'no_wa']);
+}
+
+/**
+ * Tanpa user_id = member baru, password wajib. Saat mengubah, kuota_tryout boleh tidak dikirim (tidak disentuh), dan
+ * kuota_awal adalah kuota yang dilihat admin: kalau sudah berubah, misalnya karena pembelian, perubahannya ditolak.
+ */
+function adminSimpanMember_(b) {
+  var m = b.member || {}, baru = !m.user_id;
+  var data = { nama: teks_(m.nama, 'Nama', 2, 100), email: email_(m.email, true), no_wa: wa_(m.no_wa) };
+  if (baru || m.kuota_tryout !== undefined) data.kuota_tryout = bulat_(m.kuota_tryout, 'Kuota', 0, 100000);
+  if (baru) data.password_hash = hashSandi_(sandiBaru_(m.password));
+  return denganKunci_(function () {
+    var t = tabel_('Users'), u = baru ? null : cariWajib_(t, 'user_id', m.user_id, 'MEMBER', 'Member tidak ditemukan.');
+    var sama = t.cari('email', data.email);
+    if (sama && (baru || sama.user_id !== u.user_id)) gagal_('EMAIL', 'Email ini sudah dipakai member lain.');
+    if (baru) {
+      Object.assign(data, { user_id: 'USR-' + acak_(12), paket_aktif: '', created_at: iso_(new Date()) });
+      t.tambah([data]);
+      return { user_id: data.user_id };
+    }
+    if (data.kuota_tryout !== undefined && Number(m.kuota_awal) !== angka_(u.kuota_tryout)) {
+      gagal_('KUOTA', 'Kuota member ini baru saja berubah menjadi ' + angka_(u.kuota_tryout) + '. Tutup formulir, muat ulang, lalu ubah lagi.');
+    }
+    t.ubah(u, data);
+    return { user_id: u.user_id };
+  });
+}
+
+function adminSandiMember_(b) {
+  var hash = hashSandi_(sandiBaru_(b.password));
+  var email = denganKunci_(function () {
+    var t = tabel_('Users'), u = cariWajib_(t, 'user_id', b.user_id, 'MEMBER', 'Member tidak ditemukan.');
+    t.ubah(u, { password_hash: hash });
+    return u.email;
+  });
+  CacheService.getScriptCache().remove(kunciGagal_('m:' + email)); // blokir karena salah password ikut dibuka
+  return { tersimpan: true };
+}
+
+/** Transaksi dan nilainya tetap tersimpan sebagai catatan admin. */
+function adminHapusMember_(b) {
+  return denganKunci_(function () {
+    var t = tabel_('Users'), u = cariWajib_(t, 'user_id', b.user_id, 'MEMBER', 'Member tidak ditemukan.');
+    if (adaUjianBerjalan_('user_id', u.user_id)) gagal_('MEMBER', 'Member ini sedang mengerjakan ujian. Coba lagi setelah ujiannya selesai.');
+    t.hapus(u);
+    return { terhapus: 1 };
   });
 }
 
@@ -1005,13 +1271,13 @@ function adminImportSoal_(b) {
     }
   });
   if (salah.length) gagal_('SOAL', salah.slice(0, 20).join('\n'));
-  if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
+  if (!paketAda_(b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
   // Unggah ke Drive di luar kunci. Kalau penyimpanan gagal, berkasnya dipindah ke sampah.
   var unggahan = [];
   try {
     hasil.forEach(function (h) { if (h.gambar) unggahan.push(h.baris.gambar_url = unggahGambar_(h.gambar)); });
     return denganKunci_(function () {
-      if (!tabel_('Packages').cari('package_id', b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
+      if (!paketAda_(b.package_id)) gagal_('PAKET', 'Paket tidak ditemukan.');
       var baris = hasil.map(function (h) {
         h.baris.question_id = 'Q' + acak_(12);
         h.baris.package_id = b.package_id;
@@ -1050,16 +1316,21 @@ function adminUbahSoal_(b) {
   return hasil;
 }
 
+/** b.question_ids untuk beberapa soal sekaligus, atau b.question_id untuk satu soal. */
 function adminHapusSoal_(b) {
-  var url = denganKunci_(function () {
-    var t = tabel_('Questions');
-    var q = t.cari('question_id', b.question_id);
-    if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
-    t.hapus(q);
-    return q.gambar_url;
+  var daftar = b.question_ids === undefined ? [b.question_id] : b.question_ids, buang = {}, gambar = [];
+  if (!Array.isArray(daftar) || !daftar.length) gagal_('INPUT', 'Pilih soal yang akan dihapus.');
+  daftar.forEach(function (id) { buang[String(id)] = true; });
+  var n = denganKunci_(function () {
+    return tabel_('Questions').saring(function (q) {
+      if (!punya_(buang, q.question_id)) return true;
+      gambar.push(q.gambar_url);
+      return false;
+    });
   });
-  buangGambar_([url]);
-  return { terhapus: 1 };
+  if (!n) gagal_('SOAL', 'Soal tidak ditemukan.');
+  buangGambar_(gambar);
+  return { terhapus: n };
 }
 
 /**
@@ -1227,7 +1498,7 @@ function tabel_(nama) {
 
 var KOLOM_ANGKA = {};
 ['kuota_tryout', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'amount',
-  'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'potongan', 'besar', 'maks_pakai'].forEach(function (k) { KOLOM_ANGKA[k] = true; });
+  'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'kkm_twk', 'kkm_tiu', 'kkm_tkp', 'potongan', 'besar', 'maks_pakai'].forEach(function (k) { KOLOM_ANGKA[k] = true; });
 
 /**
  * Teks diberi awalan apostrof supaya disimpan apa adanya. Tanpa ini "=IMPORTXML(..)"
@@ -1281,9 +1552,11 @@ function cocokSandi_(sandi, tersimpan) {
   return b.length === 3 && samaAman_(hashSandi_(sandi, b[1]), tersimpan);
 }
 
+function kunciGagal_(siapa) { return 'gagal:' + hmac_(siapa, 'login'); }
+
 function batasiLogin_(siapa, coba) {
   var cache = CacheService.getScriptCache();
-  var kunci = 'gagal:' + hmac_(siapa, 'login');
+  var kunci = kunciGagal_(siapa);
   var n = Number(cache.get(kunci) || 0);
   if (n >= KONFIG.MAKS_GAGAL_LOGIN) gagal_('BLOKIR', 'Terlalu banyak percobaan gagal. Coba lagi 15 menit lagi.');
   var hasil = coba();
@@ -1376,8 +1649,9 @@ function bersih_(o) {
   return c;
 }
 
-function petaNamaPaket_() {
+/** Termasuk paket yang sudah dihapus admin. */
+function petaPaket_() {
   var m = {};
-  tabel_('Packages').semua().forEach(function (p) { m[p.package_id] = p.nama_paket; });
+  tabel_('Packages').semua().forEach(function (p) { m[p.package_id] = p; });
   return m;
 }

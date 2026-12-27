@@ -189,17 +189,20 @@ async function muatRiwayat() {
     tutupYangSelesai(r);
     if (!r.length) return w.replaceChildren(el('p', { class: 'kosong' }, 'Belum ada skor. Skor Anda akan tampil di sini setelah menyelesaikan satu tryout.'));
     const kepala = ['Tryout', 'Selesai', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil', ''];
-    w.replaceChildren(el('div', { class: 'table-responsive' }, el('table', { class: 'table tabel-skor riwayat' },
+    w.replaceChildren(r.some(x => x.kkm_twk != null) && el('p', { class: 'ket-kkm' }, 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.') || '',
+      el('div', { class: 'table-responsive' }, el('table', { class: 'table tabel-skor riwayat' },
       el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
       el('tbody', {}, ...r.map(x => el('tr', {},
         // data-label dipakai CSS untuk tampilan daftar ringkas di HP.
-        ...[x.nama_paket, tanggal(x.waktu_selesai), x.skor_twk, x.skor_tiu, x.skor_tkp, x.total_skor].map((v, i) => el('td', { 'data-label': kepala[i] }, String(v))),
+        ...[x.nama_paket, tanggal(x.waktu_selesai), ...bagianNilai(x).map(nilaiKkm), x.total_skor].map((v, i) => el('td', { 'data-label': kepala[i] }, v instanceof Node ? v : String(v))),
         el('td', { class: x.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, x.status_lulus),
         el('td', {}, el('button', { type: 'button', class: 'btn btn-link p-0', onclick: () => bukaBahas(x) }, 'Pembahasan'))))))));
   } catch (e) {
     w.replaceChildren(el('p', { class: 'kosong' }, e.message));
   }
 }
+const nilaiKkm = b => b.kkm === null ? b.skor : el('span', {}, el('strong', {}, b.skor), el('small', { class: 'd-block' }, 'KKM ' + b.kkm),
+  el('small', { class: 'd-block ' + (b.tercapai ? 'lulus' : 'gagal') }, b.tercapai ? 'Tercapai' : 'Belum'));
 /** Ujian bisa saja diselesaikan di perangkat lain, jadi catatan "berjalan" dicocokkan dengan riwayat. */
 function tutupYangSelesai(hasil) {
   const catatan = Simpan.baca('berjalan', {});
@@ -217,7 +220,8 @@ async function bukaBahas(x) {
   modal('modalBahas').show();
   try {
     const d = await API.panggil('pembahasan', denganToken({ result_id: x.result_id }));
-    w.replaceChildren(...d.soal.map((s, i) => el('article', { class: 'bahas' },
+    w.replaceChildren(el('p', { class: 'mb-2' }, el('strong', { class: x.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, d.hasil.status_lulus), `. Selesai ${tanggal(d.hasil.waktu_selesai)}.`),
+      tabelNilai(d.hasil), d.soal.length ? '' : el('p', { class: 'kosong' }, 'Soal untuk tryout ini sudah tidak tersedia, sehingga pembahasannya tidak dapat ditampilkan.'), ...d.soal.map((s, i) => el('article', { class: 'bahas' },
       el('h3', { class: 'h6' }, `${s.kategori} nomor ${i + 1}: ${s.jawaban ? s.poin[s.jawaban] + ' poin' : 'tidak dijawab'}`),
       el('p', { class: 'teks' }, s.pertanyaan),
       (s.ada_gambar || GAMBAR_SAH.test(s.gambar_url)) && gambarSoal(s.ada_gambar

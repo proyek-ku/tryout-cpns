@@ -9,7 +9,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
 - Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
 - Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings Promos`. Kolom baru selalu ditambahkan di akhir `SKEMA`; `setupDatabase` menambahkannya ke tab lama.
-- Pembayaran paket member: dipilih admin di tab Pembayaran (`metode_bayar` di `Settings`). `midtrans` = Snap, masih **Sandbox**, menunggu akun Production disetujui. `qris` = QRIS milik Andre dengan nominal unik, disetujui manual di tab Transaksi.
+- Pembayaran paket member: dipilih admin di tab Pembayaran (`metode_bayar` di `Settings`). `midtrans` = Snap, masih **Sandbox**, menunggu akun Production disetujui. `qris` = QRIS milik Andre dengan nominal unik, disetujui manual di tab Transaksi. Selain itu admin bisa mencatat pesanan `manual` (transfer atau tunai) kapan saja.
 
 Tipe paket (kolom `tipe` di `Packages`):
 
@@ -18,6 +18,8 @@ Tipe paket (kolom `tipe` di `Packages`):
 | `guest` | soal | selalu 0 | siapa saja tanpa login, QRIS bayar seikhlasnya di layar hasil |
 | `ujian` | soal | selalu 0, tidak dijual sendiri | member login, memotong 1 kuota |
 | `member` | kuota, tanpa soal | wajib di atas 0 | member login, bayar lewat Midtrans atau QRIS |
+
+KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 674/2026: TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal, 100 menit. Angka dan rumus untuk paket kecil ada di `assets/js/kkm.js`. Untuk peserta istilahnya "Nilai ambang batas (KKM)".
 
 `README.md` berisi struktur file dan cara pasang backend.
 
@@ -31,6 +33,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 - [x] Kode promo (tab `Promos`, hanya paket `member`): persen atau rupiah, satu kali per akun, sisa bayar minimal `KONFIG.MIN_BAYAR`. Potongan dihitung ulang di server di dalam kunci saat checkout.
 - [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
+- [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -39,10 +42,12 @@ Tipe paket (kolom `tipe` di `Packages`):
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
 2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
-4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, dan pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin, dan pesanan `metode` = `manual` langsung lunas lewat `adminPesananManual` dengan token admin karena uangnya sudah diterima. Status transaksi Midtrans tidak pernah bisa diubah dari admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
 6. Tamu tidak pernah lewat Midtrans, dan kuota tidak pernah terpakai di kuis `guest`. Kuis `guest` lama yang harganya bukan 0 ditolak `checkoutGuest` sampai admin menyimpannya dengan harga 0, jangan digratiskan otomatis.
-7. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
+7. Total dan status lulus hanya ditentukan `kolomNilai_` di server, dari KKM yang tercatat di hasilnya (`kkm_*` di `Results`). Hasil lama tanpa kolom itu memakai passing paketnya.
+8. Hash password tidak pernah dikirim ke browser, juga tidak ke admin.
+9. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
 
 ## Hal yang mudah salah
 
@@ -56,6 +61,10 @@ Tipe paket (kolom `tipe` di `Packages`):
 - Komentar di dalam SVG tidak boleh memuat dua tanda hubung berurutan. Berkasnya jadi tidak sah dan semua ikon hilang tanpa pesan error.
 - `ujian.js` menambah satu entri riwayat browser supaya tombol kembali Android bertanya dulu. Jawaban selalu ditulis ke localStorage saat dipilih, jangan menundanya.
 - Nominal unik QRIS (`nominalUnik_`) ditambahkan ke harga, kecuali kalau totalnya melewati Rp100.000: di sana dikurangi, supaya tetap di batas bebas biaya QRIS.
+- Paket yang dihapus admin tetap ada sebagai baris berstatus `dihapus`: namanya masih dibaca nilai dan transaksi lama, dan tagihan yang dibayar belakangan tetap menambah kuota. Cari paket lewat `paketAda_()`, bukan `cari()` langsung, kecuali memang perlu yang sudah dihapus.
+- Sesi berstatus `selesai` tanpa baris di `Results` berarti nilainya dihapus admin. Jangan dinilai ulang.
+- `adminTransaksi`, `adminHasil`, dan `adminMember` hanya mengirim data terbaru (500 atau 1000). Parameter `cari` menjangkau semuanya; `buatDaftar` di `admin.js` mengirimnya otomatis.
+- `adminPesananManual` memakai `ref` per formulir supaya kirim ulang tidak menambah kuota dua kali.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah

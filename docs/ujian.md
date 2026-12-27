@@ -34,10 +34,10 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 ## Selesai
 
 - Konfirmasi dulu, sebutkan jumlah soal yang kosong dan ragu-ragu.
-- `API.panggil('selesaiUjian', { access_token, jawaban: { [question_id]: 'A' } })` mengembalikan `hasil`: `nama, nama_paket, skor_twk, skor_tiu, skor_tkp, total_skor, status_lulus, waktu_selesai`.
+- `API.panggil('selesaiUjian', { access_token, jawaban: { [question_id]: 'A' } })` mengembalikan `hasil`: `nama, nama_paket, skor_twk, skor_tiu, skor_tkp, total_skor, status_lulus, waktu_selesai, kkm_twk, kkm_tiu, kkm_tkp`. Server lama belum mengirim `kkm_*`, jadi tampilan harus tetap jalan tanpanya.
 - Kalau gagal karena jaringan atau kode `SIBUK`, jawaban tidak boleh hilang: tampilkan pesan dan coba lagi otomatis. Kirim ulang aman, server tidak menilai dua kali.
 - Kuis gratis (tipe `guest`): layar hasil menampilkan QRIS yang diatur di panel admin (`API.panggil('qris')` mengembalikan `gambar` dan `unduh`). Kalau belum dipasang, bagian itu tersembunyi.
-- Setelah berhasil: hapus simpanan jawaban, hapus `Simpan.hapus('siap')` kalau tokennya sama, tampilkan TWK, TIU, TKP, total, dan Lulus / Tidak Lulus.
+- Setelah berhasil: hapus simpanan jawaban, hapus `Simpan.hapus('siap')` kalau tokennya sama, tampilkan nilai, KKM, dan tercapai atau belum untuk TWK, TIU, dan TKP (`tabelNilai` di `api.js`), lalu total dan Lulus / Tidak Lulus.
 
 ## Selesai dikerjakan kalau
 

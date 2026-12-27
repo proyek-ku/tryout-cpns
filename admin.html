@@ -6,17 +6,17 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Admin Tryout CPNS</title>
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=11" type="image/svg+xml">
+<link rel="icon" href="assets/img/logo.svg?v=12" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=11" rel="stylesheet">
+<link href="assets/css/style.css?v=12" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=11#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
+    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=12#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
     <div class="d-flex gap-2"><a class="btn btn-garis" href="./">Lihat website</a><button id="btnKeluar" class="btn btn-garis" type="button" hidden>Keluar</button></div>
   </div>
 </header>
@@ -31,23 +31,24 @@
   </form>
 
   <div id="panel" hidden>
-    <ul class="nav nav-underline mb-4" role="tablist">
+    <ul class="nav nav-underline nav-admin mb-4" role="tablist">
       <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tPaket" data-muat="paket" type="button" role="tab">Paket dan harga</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tPromo" data-muat="promo" type="button" role="tab">Kode promo</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tSoal" data-muat="soal" type="button" role="tab">Soal</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tImport" data-muat="import" type="button" role="tab">Import soal</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tTransaksi" data-muat="transaksi" type="button" role="tab">Transaksi</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tHasil" data-muat="hasil" type="button" role="tab">Nilai peserta</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tMember" data-muat="member" type="button" role="tab">Member</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tQris" data-muat="qris" type="button" role="tab">Pembayaran</button></li>
     </ul>
     <p id="kabar" class="kabar" role="status" hidden></p>
     <div class="tab-content">
       <section class="tab-pane active" id="tPaket" role="tabpanel">
-        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Paket dan harga</h1><button class="btn btn-utama" type="button" id="btnPaketBaru">Tambah paket</button></div>
+        <div class="kepala-tab"><h1 class="h3 mb-0">Paket dan harga</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-utama" type="button" id="btnPaketBaru">Tambah paket</button></div></div>
         <div id="isiPaket"></div>
       </section>
       <section class="tab-pane" id="tPromo" role="tabpanel">
-        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Kode promo</h1><button class="btn btn-utama" type="button" id="btnPromoBaru">Tambah kode</button></div>
+        <div class="kepala-tab"><h1 class="h3 mb-0">Kode promo</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-utama" type="button" id="btnPromoBaru">Tambah kode</button></div></div>
         <p>Hanya untuk paket kuota member. Satu akun memakai satu kode paling banyak sekali, dan sisa bayar minimal Rp1.000.</p>
         <div id="isiPromo"></div>
       </section>
@@ -57,6 +58,7 @@
           <button class="btn btn-utama" type="button" id="btnSoalBaru">Tambah satu soal</button>
         </div>
         <p id="jumlahSoal"></p>
+        <div class="pilih-soal" id="alatSoal" hidden><button class="btn btn-garis" type="button" id="btnPilihSoal"></button><button class="btn btn-outline-danger" type="button" id="btnHapusSoal" disabled></button></div>
         <div id="isiSoal"></div>
       </section>
       <section class="tab-pane" id="tImport" role="tabpanel">
@@ -78,7 +80,7 @@
         </div>
       </section>
       <section class="tab-pane" id="tTransaksi" role="tabpanel">
-        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Transaksi</h1><button class="btn btn-garis" type="button" data-segarkan="transaksi">Muat ulang</button></div>
+        <div class="kepala-tab"><h1 class="h3 mb-0">Transaksi</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="transaksi">Muat ulang</button><button class="btn btn-utama" type="button" id="btnManual">Tambah pesanan manual</button></div></div>
         <div id="isiMenunggu" hidden></div>
         <div id="isiTransaksi"></div>
         <form id="formBersih" class="bersih" novalidate>
@@ -90,8 +92,12 @@
         </form>
       </section>
       <section class="tab-pane" id="tHasil" role="tabpanel">
-        <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Nilai peserta</h1><button class="btn btn-garis" type="button" data-segarkan="hasil">Muat ulang</button></div>
+        <div class="kepala-tab"><h1 class="h3 mb-0">Nilai peserta</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="hasil">Muat ulang</button><button class="btn btn-garis" type="button" id="btnHitungUlang" hidden>Hitung ulang paket ini</button></div></div>
         <div id="isiHasil"></div>
+      </section>
+      <section class="tab-pane" id="tMember" role="tabpanel">
+        <div class="kepala-tab"><h1 class="h3 mb-0">Member</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="member">Muat ulang</button><button class="btn btn-utama" type="button" id="btnMemberBaru">Tambah member</button></div></div>
+        <div id="isiMember"></div>
       </section>
       <section class="tab-pane" id="tQris" role="tabpanel">
         <h1 class="h3">Pembayaran paket member</h1>
@@ -130,9 +136,10 @@
       <div class="col-6"><label class="form-label" for="pHarga">Harga (Rp)</label><input class="form-control" id="pHarga" name="harga" type="number" min="1" inputmode="numeric" aria-describedby="ketHarga"><div class="form-text" id="ketHarga"></div></div>
       <div class="col-6" data-untuk="member"><label class="form-label" for="pKuota">Jumlah kuota</label><input class="form-control" id="pKuota" name="jumlah_kuota" type="number" min="1" inputmode="numeric"></div>
       <div class="col-12" data-untuk="soal"><label class="form-label" for="pDurasi">Durasi ujian (menit)</label><input class="form-control" id="pDurasi" name="durasi_menit" type="number" min="1" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTwk">Passing TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTiu">Passing TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTkp">Passing TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTwk">KKM TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTiu">KKM TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTkp">KKM TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-12" data-untuk="soal"><button class="btn btn-garis" type="button" id="btnStandar">Isi sesuai standar SKD</button><div class="form-text" id="ketStandar" role="status"></div><ul class="peringatan" id="peringatanPaket" role="status"></ul></div>
     </div><p class="salah" role="alert" hidden></p></div>
     <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan paket</button></div>
   </form></div>
@@ -177,6 +184,66 @@
   </form></div>
 </div>
 
+<div class="modal fade" id="modalTransaksi" tabindex="-1" aria-labelledby="judulTransaksi" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formTransaksi" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulTransaksi">Ubah data pembeli</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p id="ketTransaksi"></p><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="tNama">Nama</label><input class="form-control" id="tNama" name="nama" maxlength="100" autocomplete="off"></div>
+      <div class="col-12"><label class="form-label" for="tEmail">Email (opsional)</label><input class="form-control" id="tEmail" name="email" type="email" maxlength="150" autocomplete="off" autocapitalize="none"></div>
+      <div class="col-12"><label class="form-label" for="tWa">Nomor WhatsApp (opsional)</label><input class="form-control" id="tWa" name="no_wa" type="tel" inputmode="tel" autocomplete="off"></div>
+    </div><p class="form-text mb-0">Status dan nominal tidak bisa diubah. Transaksi Midtrans hanya lunas lewat Midtrans.</p><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan data</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalManual" tabindex="-1" aria-labelledby="judulManual" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formManual" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulManual">Tambah pesanan manual</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p>Untuk pembayaran lewat transfer atau tunai yang uangnya sudah kamu terima. Kuota langsung bertambah.</p><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="mnCari">Cari member</label><input class="form-control" id="mnCari" type="search" placeholder="Nama, email, atau nomor WhatsApp" autocomplete="off"></div>
+      <div class="col-12"><label class="form-label" for="mnMember">Member</label><select class="form-select" id="mnMember" name="user_id" aria-describedby="ketMnMember"></select><div class="form-text" id="ketMnMember" role="status"></div></div>
+      <div class="col-12"><label class="form-label" for="mnPaket">Paket kuota</label><select class="form-select" id="mnPaket" name="package_id"></select></div>
+      <div class="col-12"><label class="form-label" for="mnJumlah">Uang yang diterima (Rp)</label><input class="form-control" id="mnJumlah" name="amount" type="number" min="0" inputmode="numeric"></div>
+    </div><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan dan tambah kuota</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalHasil" tabindex="-1" aria-labelledby="judulHasil" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formHasil" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulHasil">Ubah nilai</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p id="ketHasil"></p><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="hNama">Nama</label><input class="form-control" id="hNama" name="nama" maxlength="100" autocomplete="off"></div>
+      <div class="col-4"><label class="form-label" for="hTwk">Nilai TWK</label><input class="form-control" id="hTwk" name="skor_twk" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTwk"><div class="form-text" id="ket_hTwk">&nbsp;</div></div>
+      <div class="col-4"><label class="form-label" for="hTiu">Nilai TIU</label><input class="form-control" id="hTiu" name="skor_tiu" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTiu"><div class="form-text" id="ket_hTiu">&nbsp;</div></div>
+      <div class="col-4"><label class="form-label" for="hTkp">Nilai TKP</label><input class="form-control" id="hTkp" name="skor_tkp" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTkp"><div class="form-text" id="ket_hTkp">&nbsp;</div></div>
+    </div><p class="form-text mb-0">Total dan status lulus dihitung otomatis dari KKM. Nilai ini akan ditandai "Diubah admin".</p><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan nilai</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalMember" tabindex="-1" aria-labelledby="judulMember" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formMember" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulMember"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-12"><label class="form-label" for="mbNama">Nama</label><input class="form-control" id="mbNama" name="nama" maxlength="100" autocomplete="off"></div>
+      <div class="col-12"><label class="form-label" for="mbEmail">Email</label><input class="form-control" id="mbEmail" name="email" type="email" maxlength="150" autocomplete="off" autocapitalize="none"></div>
+      <div class="col-12"><label class="form-label" for="mbWa">Nomor WhatsApp (opsional)</label><input class="form-control" id="mbWa" name="no_wa" type="tel" inputmode="tel" autocomplete="off"></div>
+      <div class="col-12"><label class="form-label" for="mbKuota">Kuota tryout</label><input class="form-control" id="mbKuota" name="kuota_tryout" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-12" id="kotakSandiBaru"><label class="form-label" for="mbSandi">Password baru</label><div class="d-flex gap-2"><input class="form-control" id="mbSandi" name="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ket_mbSandi"><button class="btn btn-garis flex-shrink-0" type="button" data-acak="mbSandi">Buat acak</button></div><div class="form-text" id="ket_mbSandi">Minimal 8 karakter. Catat dan kirim sendiri ke member.</div></div>
+    </div><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan member</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalSandi" tabindex="-1" aria-labelledby="judulSandi" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formSandi" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulSandi">Setel ulang password</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><p id="ketSandi"></p><label class="form-label" for="sdSandi">Password baru</label><div class="d-flex gap-2"><input class="form-control" id="sdSandi" name="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ket_sdSandi"><button class="btn btn-garis flex-shrink-0" type="button" data-acak="sdSandi">Buat acak</button></div><div class="form-text" id="ket_sdSandi">Minimal 8 karakter. Catat dan kirim sendiri ke member, karena password tidak bisa dilihat lagi. Perangkat yang sudah masuk tetap masuk paling lama 7 hari.</div><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Ganti password</button></div>
+  </form></div>
+</div>
+
 <div class="modal fade" id="modalHapus" tabindex="-1" aria-labelledby="judulHapus" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
     <div class="modal-header"><h2 class="modal-title h4" id="judulHapus">Hapus soal ini?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
@@ -186,9 +253,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=11"></script>
-<script src="assets/js/api.js?v=11"></script>
-<script src="assets/js/parser-aiken.js?v=11"></script>
-<script src="assets/js/admin.js?v=11"></script>
+<script src="assets/js/config.js?v=12"></script>
+<script src="assets/js/api.js?v=12"></script>
+<script src="assets/js/parser-aiken.js?v=12"></script>
+<script src="assets/js/kkm.js?v=12"></script>
+<script src="assets/js/admin.js?v=12"></script>
 </body>
 </html>
