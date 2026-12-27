@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const modal = id => bootstrap.Modal.getOrCreateInstance($(id));
 let paket = [], profil = null, modeDaftar = false, paketDipilih = null, setelahMasuk = null, putaran = 0;
+let riwayatNilai = [], tryoutDipilih = null, dipilihSendiri = false; // riwayat dari server, dan package_id petak yang sedang dibuka
 let promo = null; // { kode, harga: { package_id: harga setelah potongan } } dari server
 
 // ---------- contoh soal di halaman depan ----------
@@ -23,36 +24,82 @@ function gambarContoh(pilih) {
     : `Anda memperoleh ${poin} poin. Pada TKP semua pilihan bernilai, dan nilai tertinggi untuk soal ini ada pada pilihan B.`;
 }
 
+// ---------- peta 110 soal ----------
+document.querySelectorAll('.peta-petak').forEach(w => {
+  const { mulai, jumlah, cukup } = w.dataset;
+  w.replaceChildren(...Array.from({ length: Number(jumlah) }, (_, i) => el('span', { class: i < Number(cukup) ? 'cukup' : '' }, Number(mulai) + i)));
+});
+
 // ---------- daftar paket ----------
-const rincian = p => [ikon('soal'), `${p.jumlah_soal} soal`, ikon('waktu'), `${p.durasi_menit} menit`];
 // UJIAN_SIAP false menahan penjualan selama halaman ujian belum jadi.
 const siap = p => p.jumlah_soal > 0 && window.KONFIG.UJIAN_SIAP !== false;
 
-function baris(judul, ket, harga, tombol) {
-  return el('div', { class: 'baris' }, el('div', {}, el('h3', {}, judul), el('p', {}, ...[].concat(ket))), el('span', { class: 'harga' }, harga), tombol);
+/** Baris berbentuk tiket: angka besar di potongan kiri, isi di tengah, harga dan tombol di kanan. */
+function tiket({ angka, satuan, judul, ket, tanda, harga, tombol }) {
+  return el('article', { class: 'tiket' + (tanda ? ' unggul' : '') },
+    el('p', { class: 'tiket-angka' }, el('strong', {}, angka), el('span', {}, satuan)),
+    el('div', { class: 'tiket-isi' }, el('h3', {}, judul), el('p', {}, ket), tanda && el('p', { class: 'tiket-tanda' }, tanda)),
+    el('p', { class: 'harga' }, harga), tombol);
 }
 function isi(id, daftar, kosong) {
   $(id).replaceChildren(...(daftar.length ? daftar : [el('p', { class: 'kosong' }, kosong)]));
 }
 function gambarPaket() {
   const ujian = paket.filter(p => p.tipe === 'ujian' && siap(p)), adaSoal = ujian.length > 0;
-  isi('daftarKuis', paket.filter(p => p.tipe === 'guest' && p.harga === 0).map(p => baris(p.nama_paket, siap(p) ? rincian(p) : 'Soal sedang kami siapkan', 'Gratis',
-    el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Kerjakan' : 'Segera hadir'))), 'Saat ini belum ada kuis yang dibuka.');
-  $('isiMember').hidden = !adaSoal;
+  isi('daftarKuis', paket.filter(p => p.tipe === 'guest' && p.harga === 0).map(p => tiket({
+    angka: siap(p) ? p.jumlah_soal : '-', satuan: 'soal', judul: p.nama_paket, ket: siap(p) ? `Waktu ${p.durasi_menit} menit` : 'Soal sedang kami siapkan', harga: 'Gratis',
+    tombol: el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Kerjakan' : 'Segera hadir')
+  })), 'Saat ini belum ada kuis yang dibuka.');
   const isiUjian = p => `${p.jumlah_soal} soal dalam ${p.durasi_menit} menit`, seragam = ujian.every(p => isiUjian(p) === isiUjian(ujian[0]));
   $('isiMember').textContent = !adaSoal ? '' : seragam && ujian.length > 1
     ? `Tersedia ${ujian.length} tryout dengan soal berbeda, masing-masing ${isiUjian(ujian[0])}.`
     : 'Tryout yang dapat Anda kerjakan: ' + ujian.map(p => `${p.nama_paket} (${isiUjian(p)})`).join('; ') + '.';
   $('formPromo').hidden = !adaSoal;
-  isi('daftarPaket', paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota).map(p => {
-    const harga = hargaPromo(p) ?? p.harga;
-    return baris(p.nama_paket, [ikon('kuota'), `${p.jumlah_kuota} kali tryout`, ...(p.jumlah_kuota > 1 ? [ikon('bayar'), `${rupiah(Math.round(harga / p.jumlah_kuota))} per tryout`] : [])],
-      hargaPromo(p) == null ? rupiah(p.harga) : el('span', {}, el('small', { class: 'harga-lama' }, el('span', { class: 'visually-hidden' }, 'Harga normal '), el('del', {}, rupiah(p.harga))), el('span', { class: 'visually-hidden' }, ', dengan promo '), rupiah(harga)),
-      el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir'));
-  }), 'Saat ini belum ada paket yang dibuka.');
+  const dijual = paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota);
+  const bayarnya = p => hargaPromo(p) ?? p.harga, satuan = p => bayarnya(p) / p.jumlah_kuota;
+  const termurah = Math.min(...dijual.map(satuan)), hemat = dijual.filter(p => satuan(p) === termurah);
+  isi('daftarPaket', dijual.map(p => tiket({
+    angka: p.jumlah_kuota + '×', satuan: 'tryout', judul: p.nama_paket,
+    ket: p.jumlah_kuota > 1 ? `${rupiah(Math.round(satuan(p)))} per tryout` : 'Untuk mencoba satu tryout penuh',
+    tanda: dijual.length > 1 && hemat.length === 1 && hemat[0] === p && 'Paling hemat per tryout',
+    harga: hargaPromo(p) == null ? rupiah(p.harga) : el('span', {}, el('small', { class: 'harga-lama' }, el('span', { class: 'visually-hidden' }, 'Harga normal '), el('del', {}, rupiah(p.harga))), el('span', { class: 'visually-hidden' }, ', dengan promo '), rupiah(bayarnya(p))),
+    tombol: el('button', { type: 'button', class: 'btn btn-utama', disabled: !adaSoal, onclick: e => beliMember(p, e.currentTarget) }, adaSoal ? 'Beli paket' : 'Segera hadir')
+  })), 'Saat ini belum ada paket yang dibuka.');
+  if (profil) gambarTryout();
+}
+
+// ---------- petak tryout ----------
+const hasilTryout = p => riwayatNilai.filter(x => x.package_id ? x.package_id === p.package_id : x.nama_paket === p.nama_paket);
+const STATUS_TRYOUT = { lulus: ['hijau', 'Lulus'], belum: ['biru', 'Belum lulus'], jalan: ['kuning', 'Sedang berjalan'], baru: ['', 'Belum dikerjakan'] };
+function statusTryout(p) {
+  if (berjalan(p)) return 'jalan';
+  const h = hasilTryout(p);
+  return !h.length ? 'baru' : h.some(x => x.status_lulus === 'Lulus') ? 'lulus' : 'belum';
+}
+/** Seperti daftar nomor di layar ujian: satu petak satu tryout, rinciannya tampil di sebelahnya. */
+function gambarTryout() {
   // Kuis lama yang sudah dimulai member tetap muncul sampai waktunya habis.
-  if (profil) isi('daftarMulai', paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p))).map(p => baris(p.nama_paket, rincian(p), '',
-    el('button', { type: 'button', class: 'btn btn-utama', disabled: profil.kuota_tryout < 1 && !berjalan(p), onclick: () => bukaMulai(p) }, berjalan(p) ? 'Lanjutkan' : 'Mulai'))), 'Saat ini belum ada tryout yang dibuka.');
+  const daftar = paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p)));
+  const nomor = daftar.map(p => (p.nama_paket.match(/(\d+)\s*$/) || [])[1]), pakaiNama = nomor.every(Boolean) && new Set(nomor).size === nomor.length;
+  if (!dipilihSendiri || !daftar.some(p => p.package_id === tryoutDipilih)) {
+    tryoutDipilih = (daftar.find(berjalan) || daftar.find(p => statusTryout(p) === 'baru') || daftar[0] || {}).package_id;
+  }
+  $('petakTryout').replaceChildren(...daftar.map((p, i) => {
+    const s = statusTryout(p), dipilih = p.package_id === tryoutDipilih;
+    return el('button', { type: 'button', class: 'nomor ' + STATUS_TRYOUT[s][0], 'aria-pressed': String(dipilih), 'aria-label': `${p.nama_paket}, ${STATUS_TRYOUT[s][1]}`,
+      onclick: () => { tryoutDipilih = p.package_id; dipilihSendiri = true; gambarTryout(); $('petakTryout').children[i].focus(); } }, pakaiNama ? nomor[i] : i + 1);
+  }));
+  $('ketTryout').replaceChildren(...Object.values(STATUS_TRYOUT).map(([warna, teks]) => el('li', {}, el('span', { class: 'nomor contoh ' + warna, 'aria-hidden': 'true' }), teks)));
+  $('ketTryout').hidden = !daftar.length;
+  const p = daftar.find(x => x.package_id === tryoutDipilih);
+  if (!p) return $('rincianTryout').replaceChildren(el('p', { class: 'kosong' }, 'Saat ini belum ada tryout yang dibuka.'));
+  const h = hasilTryout(p), terbaik = h.reduce((a, x) => !a || x.total_skor > a.total_skor ? x : a, null), habis = profil.kuota_tryout < 1 && !berjalan(p);
+  $('rincianTryout').replaceChildren(el('h3', {}, p.nama_paket),
+    el('p', { class: 'rincian-ket' }, ikon('soal'), `${p.jumlah_soal} soal`, ikon('waktu'), `${p.durasi_menit} menit`),
+    el('p', {}, berjalan(p) ? 'Ujian ini masih berjalan. Silakan lanjutkan sebelum waktunya habis.'
+      : terbaik ? `Nilai terbaik Anda ${terbaik.total_skor}, ${terbaik.status_lulus.toLowerCase()}. Sudah dikerjakan ${h.length} kali.` : 'Belum pernah Anda kerjakan.'),
+    habis ? el('a', { class: 'btn btn-utama', href: '#paket' }, 'Tambah kuota untuk memulai')
+      : el('button', { type: 'button', class: 'btn btn-utama', onclick: () => bukaMulai(p) }, berjalan(p) ? 'Lanjutkan ujian' : h.length ? 'Kerjakan lagi' : 'Mulai tryout'));
 }
 const berjalan = p => Simpan.baca('berjalan', {})[p.package_id] > Date.now();
 const hargaPromo = p => promo ? promo.harga[p.package_id] : undefined;
@@ -72,7 +119,7 @@ $('formPromo').onsubmit = e => {
 function pasangPromo(p) {
   promo = p;
   $('promoInfo').hidden = !p;
-  $('promoInfo').replaceChildren(...(p ? [`Kode ${p.kode} terpasang. Harga di bawah sudah dipotong. `,
+  $('promoInfo').replaceChildren(...(p ? [`Kode ${p.kode} terpasang. Harga paket sudah dipotong. `,
     el('button', { type: 'button', class: 'btn btn-link p-0 align-baseline', onclick: () => { pasangPromo(null); $('promoKode').value = ''; } }, 'Lepas kode')] : []));
   gambarPaket();
 }
@@ -147,13 +194,12 @@ $('formAkun').onsubmit = e => {
 };
 function masuk(p) {
   profil = p;
-  $('pembuka').hidden = $('kuis').hidden = true;
-  $('dashboard').hidden = false;
+  $('pembuka').hidden = $('kuis').hidden = $('petaSkd').hidden = true;
+  $('dashboard').hidden = $('navMember').hidden = false;
   $('btnMasuk').hidden = $('btnDaftar').hidden = true;
   $('btnKeluar').hidden = false;
-  $('navNama').textContent = p.nama;
   $('dashNama').textContent = 'Halo, ' + p.nama;
-  $('dashPaket').textContent = p.paket_aktif ? 'Paket terakhir: ' + p.paket_aktif : 'Silakan pilih paket di bawah untuk memulai tryout.';
+  $('dashPaket').textContent = p.paket_aktif ? 'Paket terakhir: ' + p.paket_aktif : p.kuota_tryout ? 'Silakan pilih tryout untuk memulai.' : 'Silakan tambah kuota untuk memulai tryout.';
   $('dashKuota').textContent = p.kuota_tryout;
   gambarPaket();
   muatRiwayat();
@@ -164,11 +210,13 @@ function keluar() {
   $('promoInfo').hidden = true;
   Simpan.hapus('token');
   Simpan.hapus('berjalan');
-  $('pembuka').hidden = $('kuis').hidden = false;
-  $('dashboard').hidden = true;
+  $('pembuka').hidden = $('kuis').hidden = $('petaSkd').hidden = false;
+  $('dashboard').hidden = $('navMember').hidden = true;
+  riwayatNilai = [];
+  dipilihSendiri = false;
+  gambarQris = {};
   $('btnMasuk').hidden = $('btnDaftar').hidden = false;
   $('btnKeluar').hidden = true;
-  $('navNama').textContent = '';
   gambarPaket();
 }
 const denganToken = d => ({ ...d, token: Simpan.baca('token') });
@@ -182,27 +230,25 @@ async function segarkanProfil() {
 }
 
 // ---------- riwayat & pembahasan ----------
+const RIWAYAT_AWAL = 3; // sisanya dibuka lewat tombol, supaya paket di bawahnya tetap mudah dijangkau
+const soalPaket = h => (paket.find(p => p.package_id === h.package_id) || {}).soal || null;
 async function muatRiwayat() {
   const w = $('riwayat');
   try {
-    const r = await API.panggil('riwayat', denganToken());
+    const r = riwayatNilai = await API.panggil('riwayat', denganToken());
     tutupYangSelesai(r);
     if (!r.length) return w.replaceChildren(el('p', { class: 'kosong' }, 'Belum ada skor. Skor Anda akan tampil di sini setelah menyelesaikan satu tryout.'));
-    const kepala = ['Tryout', 'Selesai', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil', ''];
-    w.replaceChildren(r.some(x => x.kkm_twk != null) && el('p', { class: 'ket-kkm' }, 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.') || '',
-      el('div', { class: 'table-responsive' }, el('table', { class: 'table tabel-skor riwayat' },
-      el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
-      el('tbody', {}, ...r.map(x => el('tr', {},
-        // data-label dipakai CSS untuk tampilan daftar ringkas di HP.
-        ...[x.nama_paket, tanggal(x.waktu_selesai), ...bagianNilai(x).map(nilaiKkm), x.total_skor].map((v, i) => el('td', { 'data-label': kepala[i] }, v instanceof Node ? v : String(v))),
-        el('td', { class: x.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, x.status_lulus),
-        el('td', {}, el('button', { type: 'button', class: 'btn btn-link p-0', onclick: () => bukaBahas(x) }, 'Pembahasan'))))))));
+    w.replaceChildren(r.some(x => x.kkm_twk != null) && el('p', { class: 'ket-kkm' }, KET_KKM + ' Garis pada batang menandai letak KKM.') || '',
+      el('ol', { class: 'daftar-riwayat' }, ...r.map((x, i) => el('li', { hidden: i >= RIWAYAT_AWAL },
+        el('div', { class: 'riwayat-judul' }, el('h3', {}, x.nama_paket), el('p', {}, tanggal(x.waktu_selesai))),
+        el('p', { class: 'riwayat-total ' + (x.status_lulus === 'Lulus' ? 'lulus' : 'gagal') }, el('strong', {}, x.total_skor), el('span', {}, x.status_lulus)),
+        grafikNilai(x, soalPaket(x), true),
+        el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': 'Buka pembahasan ' + x.nama_paket, onclick: () => bukaBahas(x) }, 'Pembahasan')))),
+      r.length > RIWAYAT_AWAL ? el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: e => { w.querySelectorAll('li[hidden]').forEach(b => { b.hidden = false; }); e.currentTarget.remove(); } }, `Tampilkan semua (${r.length})`) : '');
   } catch (e) {
     w.replaceChildren(el('p', { class: 'kosong' }, e.message));
   }
 }
-const nilaiKkm = b => b.kkm === null ? b.skor : el('span', {}, el('strong', {}, b.skor), el('small', { class: 'd-block' }, 'KKM ' + b.kkm),
-  el('small', { class: 'd-block ' + (b.tercapai ? 'lulus' : 'gagal') }, b.tercapai ? 'Tercapai' : 'Belum'));
 /** Ujian bisa saja diselesaikan di perangkat lain, jadi catatan "berjalan" dicocokkan dengan riwayat. */
 function tutupYangSelesai(hasil) {
   const catatan = Simpan.baca('berjalan', {});
@@ -220,20 +266,41 @@ async function bukaBahas(x) {
   modal('modalBahas').show();
   try {
     const d = await API.panggil('pembahasan', denganToken({ result_id: x.result_id }));
-    w.replaceChildren(el('p', { class: 'mb-2' }, el('strong', { class: d.hasil.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, d.hasil.status_lulus), `. Selesai ${tanggal(d.hasil.waktu_selesai)}.`),
-      tabelNilai(d.hasil), d.soal.length ? '' : el('p', { class: 'kosong' }, 'Soal untuk tryout ini sudah tidak tersedia, sehingga pembahasannya tidak dapat ditampilkan.'), ...d.soal.map((s, i) => el('article', { class: 'bahas' },
-      el('h3', { class: 'h6' }, `${s.kategori} nomor ${i + 1}: ${s.jawaban ? s.poin[s.jawaban] + ' poin' : 'tidak dijawab'}`),
-      el('p', { class: 'teks' }, s.pertanyaan),
-      (s.ada_gambar || GAMBAR_SAH.test(s.gambar_url)) && gambarSoal(s.ada_gambar
-        ? () => API.panggil('gambarPembahasan', denganToken({ result_id: x.result_id, question_id: s.question_id })).then(r => r.gambar)
-        : s.gambar_url, 'Gambar soal nomor ' + (i + 1)),
-      ...Object.keys(s.opsi).map(h => el('div', { class: 'pilihan' + (h === s.jawaban ? ' dipilih' : '') + (s.poin[h] === 5 ? ' benar' : '') },
-        el('span', { class: 'bulat' }, h), el('span', {}, s.opsi[h] || 'Gambar ' + h),
-        el('span', { class: 'poin' }, s.kategori === 'TKP' ? s.poin[h] + ' poin' : (s.poin[h] === 5 ? 'Kunci' : '')))),
-      s.pembahasan && el('p', { class: 'teks mt-3 mb-0' }, s.pembahasan))));
+    const n = k => d.soal.filter(s => s.kategori === k).length, jumlah = { TWK: n('TWK'), TIU: n('TIU'), TKP: n('TKP') };
+    w.replaceChildren(kartuHasil(d.hasil, d.soal.length ? jumlah : null),
+      d.soal.length ? saringBahas(d.soal.map((s, i) => ({ s, artikel: artikelBahas(x, s, i) })))
+        : el('p', { class: 'kosong' }, 'Soal untuk tryout ini sudah tidak tersedia, sehingga pembahasannya tidak dapat ditampilkan.'));
   } catch (e) {
     w.replaceChildren(el('p', { class: 'kosong' }, e.message));
   }
+}
+const poinJawaban = s => s.jawaban ? s.poin[s.jawaban] : 0;
+/** Tombol penyaring di atas daftar pembahasan. Artikel hanya disembunyikan, supaya gambarnya tidak diunduh ulang. */
+function saringBahas(daftar) {
+  const PILIHAN = [['Semua', () => true], ['Belum tepat', s => poinJawaban(s) < 5], ...['TWK', 'TIU', 'TKP'].map(k => [k, s => s.kategori === k])]
+    .map(([teks, cocok]) => [teks, cocok, daftar.filter(x => cocok(x.s)).length]).filter(([, , n]) => n);
+  const baris = el('div', { class: 'saring', role: 'group', 'aria-label': 'Saring pembahasan' });
+  const pakai = i => {
+    [...baris.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    daftar.forEach(x => { x.artikel.hidden = !PILIHAN[i][1](x.s); });
+  };
+  baris.append(...PILIHAN.map(([teks, , n], i) => el('button', { type: 'button', class: 'btn', onclick: () => pakai(i) }, `${teks} (${n})`)));
+  pakai(0);
+  return el('div', {}, baris, ...daftar.map(x => x.artikel));
+}
+function artikelBahas(x, s, i) {
+  const poin = poinJawaban(s);
+  return el('article', { class: 'bahas' },
+    el('div', { class: 'bahas-kepala' }, el('span', { class: 'nomor contoh ' + (poin === 5 ? 'hijau' : '') }, i + 1),
+      el('h3', { class: 'h6' }, `${s.kategori}, ${s.jawaban ? poin + ' poin' : 'tidak dijawab'}`)),
+    el('p', { class: 'teks' }, s.pertanyaan),
+    (s.ada_gambar || GAMBAR_SAH.test(s.gambar_url)) && gambarSoal(s.ada_gambar
+      ? () => API.panggil('gambarPembahasan', denganToken({ result_id: x.result_id, question_id: s.question_id })).then(r => r.gambar)
+      : s.gambar_url, 'Gambar soal nomor ' + (i + 1)),
+    ...Object.keys(s.opsi).map(h => el('div', { class: 'pilihan' + (h === s.jawaban ? ' dipilih' : '') + (s.poin[h] === 5 ? ' benar' : '') },
+      el('span', { class: 'bulat' }, h), el('span', {}, s.opsi[h] || 'Gambar ' + h, h === s.jawaban && el('small', { class: 'jawaban-anda' }, 'Jawaban Anda')),
+      el('span', { class: 'poin' }, s.kategori === 'TKP' ? s.poin[h] + ' poin' : (s.poin[h] === 5 ? 'Kunci' : '')))),
+    s.pembahasan && el('p', { class: 'teks penjelasan' }, s.pembahasan));
 }
 
 // ---------- mulai ujian member ----------
@@ -282,12 +349,13 @@ function beliMember(p, tombol) {
       if (e.kode === 'LOGIN') { keluar(); return bukaAkun(false, () => beliMember(p)); }
       if (e.kode === 'PROMO') pasangPromo(null);
       bilah(e.message);
+      scrollTo(0, 0);
     })
     .finally(() => { if (tombol) { tombol.disabled = false; tombol.textContent = semula; } });
 }
 function catatPesanan(trx, p) {
   Simpan.tulis('pesanan', { order_id: trx.order_id, snap_token: trx.snap_token, nama_paket: p.nama_paket,
-    ...(trx.metode === 'qris' && { metode: 'qris', harga: trx.harga, amount: trx.amount, dikonfirmasi: trx.dikonfirmasi }) });
+    ...(trx.metode === 'qris' && { metode: 'qris', harga: trx.harga, amount: trx.amount, dikonfirmasi: trx.dikonfirmasi, kode_promo: trx.kode_promo, potongan: trx.potongan }) });
 }
 
 let snapSiap;
@@ -314,7 +382,8 @@ async function bayar() {
 }
 
 // ---------- bayar lewat QRIS, disetujui admin ----------
-let gambarQris; // disimpan selama halaman terbuka supaya tidak diunduh berulang
+let gambarQris = {}; // per order_id, disimpan selama halaman terbuka supaya tidak diunduh berulang
+const PUSTAKA_QR = ['https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k'];
 async function bukaQris() {
   const o = Simpan.baca('pesanan');
   if (!o) return;
@@ -322,23 +391,66 @@ async function bukaQris() {
   const selisih = o.amount - o.harga;
   $('judulQris').textContent = o.nama_paket;
   $('qrisNominal').textContent = rupiah(o.amount);
-  $('qrisRincian').textContent = `Harga ${rupiah(o.harga)}, ${selisih > 0 ? 'ditambah' : 'dikurangi'} kode unik ${rupiah(Math.abs(selisih))} sebagai penanda pembayaran Anda.`;
+  $('qrisRincian').replaceChildren(...[
+    ['Harga paket', rupiah(o.harga + (o.potongan || 0))],
+    o.potongan > 0 && [`Promo ${o.kode_promo}`, '−' + rupiah(o.potongan)],
+    ['Kode unik pembayaran Anda', (selisih > 0 ? '+' : '−') + rupiah(Math.abs(selisih))]
+  ].filter(Boolean).map(([nama, nilai]) => el('div', {}, el('dt', {}, nama), el('dd', {}, nilai))));
   $('btnSalinNominal').textContent = 'Salin nominal';
   $('btnSudahBayar').hidden = Boolean(o.dikonfirmasi);
+  $('tahapBayar').className = o.dikonfirmasi ? 'lewat' : 'kini';
+  $('tahapPeriksa').className = o.dikonfirmasi ? 'kini' : '';
   pesanSalah($('modalQris'), '');
   modal('modalQris').show();
-  if (gambarQris) return;
   const w = $('qrisGambar');
+  if (gambarQris[o.order_id]) return tampilQris(gambarQris[o.order_id], true);
+  langkahQris(null);
   w.replaceChildren(el('p', { class: 'kosong' }, 'Memuat QRIS...'));
   try {
-    gambarQris = (await API.panggil('qrisPaket', denganToken())).gambar;
-    if (!gambarQris) throw new Error('QRIS belum tersedia. Silakan coba lagi nanti.');
-    w.replaceChildren(el('img', { class: 'gambar-qris', src: gambarQris, alt: 'Kode QRIS untuk membayar paket' }),
-      el('a', { class: 'btn btn-garis', href: gambarQris, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
+    const r = await API.panggil('qrisPaket', denganToken({ order_id: o.order_id }));
+    if (!r.gambar) throw new Error('QRIS belum tersedia. Silakan coba lagi nanti.');
+    // Kalau QR bernominal gagal dibuat, QRIS biasa tetap bisa dipakai dengan mengetik nominalnya.
+    const bernominal = r.teks ? await buatGambarQris(r.teks, r.merchant, o.amount).catch(() => '') : '';
+    gambarQris[o.order_id] = { biasa: r.gambar, bernominal };
+    if (Simpan.baca('pesanan')?.order_id === o.order_id) tampilQris(gambarQris[o.order_id], true);
   } catch (e) {
     if (e.kode === 'LOGIN') { modal('modalQris').hide(); keluar(); return bukaAkun(false, bukaQris); }
     w.replaceChildren(el('p', { class: 'salah mt-0' }, e.message), el('button', { type: 'button', class: 'btn btn-garis', onclick: bukaQris }, 'Muat ulang QRIS'));
   }
+}
+/** otomatis = pakai QR yang sudah memuat nominal, kalau ada. */
+function tampilQris(q, otomatis) {
+  const pakai = otomatis && q.bernominal, src = pakai ? q.bernominal : q.biasa;
+  $('qrisGambar').replaceChildren(el('img', { class: 'gambar-qris', src, alt: pakai ? `Kode QRIS senilai ${$('qrisNominal').textContent}` : 'Kode QRIS untuk membayar paket' }),
+    el('a', { class: 'btn btn-garis', href: src, download: 'qris-tryout-cpns.' + (/^data:image\/png/.test(src) ? 'png' : 'jpg') }, 'Unduh QRIS'),
+    q.bernominal ? el('button', { type: 'button', class: 'btn btn-link p-0', onclick: () => tampilQris(q, !otomatis) }, pakai ? 'QRIS ditolak aplikasi Anda? Pakai QRIS biasa' : 'Kembali ke QRIS dengan nominal otomatis') : '');
+  langkahQris(Boolean(pakai));
+}
+function langkahQris(otomatis) {
+  $('qrisLangkah').replaceChildren(...(otomatis === null ? [] : [
+    'Pindai QRIS dengan aplikasi bank atau dompet digital. Jika membayar dari HP ini, unduh gambarnya, lalu pilih dari galeri di aplikasi tersebut.',
+    otomatis ? 'Nominal terisi otomatis. Pastikan jumlahnya sama dengan total di atas, lalu selesaikan pembayaran.'
+      : 'Masukkan nominal persis seperti di atas, sampai angka terakhir, supaya pembayaran Anda mudah kami kenali.',
+    'Kembali ke halaman ini dan tekan "Saya sudah bayar". Kuota bertambah setelah admin memeriksa pembayaran Anda.'
+  ].map(x => el('li', {}, x))));
+}
+/** Gambar siap unduh berisi QR, nama merchant, dan nominal. @return data URL PNG */
+async function buatGambarQris(teks, merchant, nominal) {
+  await muatSkrip(...PUSTAKA_QR);
+  const qr = window.qrcode(0, 'M');
+  qr.addData(teks);
+  qr.make();
+  const n = qr.getModuleCount(), petak = Math.floor(600 / n), sisi = petak * n, tepi = Math.max(petak * 4, (720 - sisi) / 2), lebar = Math.round(sisi + 2 * tepi);
+  const kanvas = el('canvas', { width: lebar, height: sisi + tepi + 190 }), c = kanvas.getContext('2d');
+  const tulis = (isi, y, ukuran, tebal) => { c.font = `${tebal} ${ukuran}px "Atkinson Hyperlegible", sans-serif`; c.fillText(isi, lebar / 2, y, lebar - 40); };
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, kanvas.width, kanvas.height);
+  c.fillStyle = '#000';
+  c.textAlign = 'center';
+  tulis(merchant || 'QRIS', 62, 34, 700);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) c.fillRect(tepi + x * petak, 92 + y * petak, petak, petak);
+  tulis(rupiah(nominal), 92 + sisi + 74, 56, 700);
+  return kanvas.toDataURL('image/png');
 }
 $('btnSalinNominal').onclick = async e => {
   const t = e.currentTarget, o = Simpan.baca('pesanan');
@@ -347,6 +459,7 @@ $('btnSalinNominal').onclick = async e => {
 $('btnSudahBayar').onclick = e => jalankan($('modalQris'), e.currentTarget, 'Mengirim...', async () => {
   await konfirmasiQris();
   modal('modalQris').hide();
+  scrollTo(0, 0); // status pesanan ada di bilah atas
 });
 async function konfirmasiQris() {
   const o = Simpan.baca('pesanan');
@@ -409,6 +522,7 @@ async function pantau(langsung) {
         Simpan.tulis('siap', { access_token: r.access_token, nama_paket: o.nama_paket });
         return tampilSiap();
       }
+      delete gambarQris[o.order_id];
       if (promo) { pasangPromo(null); $('promoKode').value = ''; } // satu kode hanya sekali per akun
       bilah(`Pembayaran ${o.nama_paket} berhasil. Terima kasih, kuota Anda sudah ditambahkan.`, ['Tutup', () => bilah('')]);
       return segarkanProfil();

@@ -225,8 +225,7 @@ function tampilHasil(h) {
 
   pesan('Hasil ujian', [
     el('p', {}, `${h.nama}, ${h.nama_paket}. Selesai ${tanggal(h.waktu_selesai)}.`),
-    el('p', { id: 'statusLulus', class: 'status-lulus ' + (h.status_lulus === 'Lulus' ? 'lulus' : 'gagal') }, h.status_lulus),
-    tabelNilai(h),
+    kartuHasil(h, h.soal),
     member ? 'Pembahasan setiap soal tersedia pada riwayat skor di dashboard Anda.'
       : 'Simpan tautan ujian ini jika Anda ingin melihat skor ini kembali. Member dapat membaca pembahasan setiap soal dan melihat riwayat skor.',
     ...(ikhlas ? [dukungan()] : [])

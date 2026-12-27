@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=12#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=13#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
@@ -88,16 +88,46 @@ function bagianNilai(h) {
     return { nama, skor, kkm, tercapai: kkm === null ? null : skor >= kkm };
   });
 }
-/** Tabel nilai, KKM, dan tercapai atau belum, untuk layar hasil dan pembahasan. */
-function tabelNilai(h) {
-  const bagian = bagianNilai(h), adaKkm = bagian.every(b => b.kkm !== null);
-  const kepala = ['Bagian', 'Nilai', ...(adaKkm ? ['KKM', 'Keterangan'] : [])];
-  return el('div', {}, el('table', { class: 'table hasil-skor' }, el('caption', { class: 'visually-hidden' }, 'Nilai per bagian'),
-    el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
-    el('tbody', {}, ...bagian.map(b => el('tr', {}, el('th', { scope: 'row' }, b.nama), el('td', {}, b.skor),
-      adaKkm && el('td', {}, b.kkm), adaKkm && el('td', { class: b.tercapai ? 'lulus' : 'gagal' }, b.tercapai ? 'Tercapai' : 'Belum tercapai'))),
-      el('tr', { class: 'total' }, el('th', { scope: 'row' }, 'Total'), el('td', {}, h.total_skor), adaKkm && el('td', { colspan: 2 })))),
-    adaKkm && el('p', { class: 'ket-kkm' }, 'Nilai ambang batas (KKM) adalah nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.'));
+/** Nilai tertinggi tiap bagian dari jumlah soalnya, atau null kalau jumlahnya tidak diketahui. */
+const nilaiMaks = (soal, nama) => soal && soal[nama] ? soal[nama] * 5 : null;
+/** "Kurang 15 poin, setara 3 jawaban benar". TKP tidak punya jawaban benar, jadi cukup poinnya. */
+function kurangBerapa(b) {
+  const kurang = b.kkm - b.skor;
+  return `Kurang ${kurang} poin` + (b.nama === 'TKP' ? '.' : `, setara ${Math.ceil(kurang / 5)} jawaban benar.`);
+}
+/**
+ * Batang nilai TWK, TIU, dan TKP dengan garis KKM. soal = { TWK, TIU, TKP } jumlah soal, boleh null.
+ * ringkas = tiga kolom untuk daftar riwayat.
+ */
+function grafikNilai(h, soal, ringkas = false) {
+  return el('ul', { class: 'grafik' + (ringkas ? ' ringkas' : '') }, ...bagianNilai(h).map(b => {
+    const maks = nilaiMaks(soal, b.nama), skala = Math.max(maks || 1.25 * Math.max(b.skor, b.kkm || 0), b.skor, b.kkm || 0, 1);
+    const persen = n => (100 * n / skala).toFixed(1) + '%', warna = b.tercapai === null ? '' : b.tercapai ? 'lulus' : 'gagal';
+    const ket = b.tercapai === null ? '' : b.tercapai ? 'Tercapai' : 'Belum tercapai';
+    return el('li', {},
+      el('p', { class: 'grafik-judul' }, el('strong', {}, b.nama), el('span', { class: 'grafik-skor' }, el('strong', {}, b.skor), maks && !ringkas && ` dari ${maks}`), !ringkas && ket && el('span', { class: warna }, ket)),
+      el('div', { class: 'grafik-batang ' + warna, 'aria-hidden': 'true', style: `--isi:${persen(b.skor)};--kkm:${persen(b.kkm || 0)}` }, b.kkm !== null && el('i')),
+      b.kkm !== null && el('p', { class: 'grafik-kkm' }, 'KKM ' + b.kkm, ringkas ? el('span', { class: warna }, b.tercapai ? ' ✓' : ' ✗', el('span', { class: 'visually-hidden' }, ' ' + ket)) : !b.tercapai && '. ' + kurangBerapa(b)));
+  }));
+}
+const KET_KKM = 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.';
+/** Hasil lengkap: status, total, lalu batang tiap bagian. Dipakai layar hasil dan pembahasan. */
+function kartuHasil(h, soal) {
+  const lulus = h.status_lulus === 'Lulus', maks = soal && 5 * (soal.TWK + soal.TIU + soal.TKP);
+  return el('div', { class: 'kartu-hasil ' + (lulus ? 'lulus' : 'gagal') },
+    el('div', { class: 'kartu-hasil-atas' }, el('p', { id: 'statusLulus', class: 'status-lulus' }, h.status_lulus),
+      el('p', { class: 'total-skor' }, el('span', {}, 'Total nilai'), el('strong', {}, h.total_skor), maks ? el('span', {}, 'dari ' + maks) : '')),
+    grafikNilai(h, soal), bagianNilai(h).some(b => b.kkm !== null) && el('p', { class: 'ket-kkm' }, KET_KKM));
+}
+/** Memuat pustaka dari CDN sekali saja, hanya saat dibutuhkan. */
+const skripTermuat = {};
+function muatSkrip(src, integrity) {
+  return skripTermuat[src] ||= new Promise((ok, gagal) => {
+    const s = el('script', { src, integrity, crossorigin: 'anonymous' });
+    s.onload = ok;
+    s.onerror = () => { delete skripTermuat[src]; s.remove(); gagal(new Error('Pustaka tidak dapat dimuat.')); };
+    document.head.append(s);
+  });
 }
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
 const tanggal = s => new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });

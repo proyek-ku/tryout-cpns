@@ -34,6 +34,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
+- [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Belum dicoba dengan uang sungguhan.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -65,6 +66,8 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - Sesi berstatus `selesai` tanpa baris di `Results` berarti nilainya dihapus admin. Jangan dinilai ulang.
 - `adminTransaksi`, `adminHasil`, dan `adminMember` hanya mengirim data terbaru (500 atau 1000). Parameter `cari` menjangkau semuanya; `buatDaftar` di `admin.js` mengirimnya otomatis.
 - `adminPesananManual` memakai `ref` per formulir supaya kirim ulang tidak menambah kuota dua kali.
+- QRIS bernominal: browser admin membaca isi QR dari gambarnya (`bacaQr`, jsQR), server menyimpannya sebagai `qris_paket_teks`, lalu `qrisBernominal_` menyisipkan `amount` pesanan dan menghitung ulang CRC. Merchant dan tujuan uang tidak boleh berubah. Kalau isi QR tidak terbaca atau pustakanya gagal dimuat, gambar QRIS biasa tetap dipakai dan pembeli mengetik nominalnya.
+- jsQR dan qrcode-generator dimuat dari CDN hanya saat dibutuhkan lewat `muatSkrip()`, lengkap dengan hash `integrity`. Ganti hash-nya kalau versinya diganti.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah
@@ -83,4 +86,5 @@ Server lokal: admin `admin` / `admin-lokal-uji`. Membuka `/uji/lunas` menandai t
 - Utamakan layar Android 360x800: target sentuh minimal 48px, isian minimal 16px, tanpa geser samping. Jangan memakai service worker.
 - Ikon hanya dari `assets/img/ikon.svg` lewat `ikon('nama')`: kotak 24, garis 2, ujung bulat. Ikon selalu ditemani tulisan.
 - Tampilan: font Atkinson Hyperlegible, biru `#1d4e9e`, variabel warna di `assets/css/style.css`. Hijau = sudah dijawab, kuning = ragu-ragu, putih = belum.
+- Petak nomor adalah ciri tampilan peserta: daftar soal di ujian, petak pilihan tryout di dashboard, dan peta 110 soal di halaman depan. Paket dan kuis tampil sebagai tiket (`tiket()`), nilai sebagai batang bergaris KKM (`grafikNilai()` di `api.js`). Jangan kembali ke daftar tombol panjang atau tabel angka.
 - Logo: `assets/img/logo.svg`, layar komputer dengan pilihan jawaban terisi. Jangan memakai atau meniru logo BKN, Garuda, KORPRI, kementerian, atau instansi lain. Situs ini tidak terafiliasi dengan instansi pemerintah.

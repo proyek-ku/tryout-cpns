@@ -250,8 +250,11 @@ const MUAT = {
   bayar: () => isi('isiBayar', async () => {
     const r = await admin('adminBayar');
     $(r.metode === 'qris' ? 'byQris' : 'byMidtrans').checked = true;
-    gambarBayar = '';
-    return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.');
+    gambarBayar = teksBayar = '';
+    if (!r.gambar || r.nominal_otomatis) return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.', r.gambar && `Nominal otomatis aktif untuk ${r.merchant || 'QRIS ini'}. Pembeli tidak perlu mengetik jumlahnya, termasuk kalau memakai promo.`);
+    // Gambar dari versi lama belum disertai isi QR-nya, jadi dibaca sekarang dan tinggal disimpan.
+    teksBayar = await bacaQr(r.gambar);
+    return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.', teksBayar ? 'QR ini bisa memakai nominal otomatis. Tekan Simpan pembayaran untuk mengaktifkannya.' : QR_TAK_TERBACA, !teksBayar);
   }),
   qris: () => isi('isiQris', async () => {
     const { gambar } = await API.panggil('qris');
@@ -675,17 +678,42 @@ $('formQris').onsubmit = e => {
 };
 
 // ---------- cara bayar paket member ----------
+let teksBayar = ''; // isi QR dari gambar yang sedang tampil, dikirim supaya nominal bisa terisi otomatis
 let gambarBayar = ''; // data URL yang dipilih tetapi belum disimpan
 $('ketMidtrans').textContent = /sandbox/.test(window.KONFIG.SNAP_JS) ? 'Midtrans masih mode Sandbox, jadi pembayarannya hanya simulasi dan tidak ada uang yang masuk.' : 'Status lunas dikirim langsung oleh Midtrans.';
-const pratinjauBayar = (gambar, ket) => gambar ? el('div', { class: 'mt-3' }, el('p', { class: 'mb-2' }, ket), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS untuk paket member' }))
+const pratinjauBayar = (gambar, ket, nominal, masalah) => gambar ? el('div', { class: 'mt-3' }, el('p', { class: 'mb-2' }, ket), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS untuk paket member' }),
+  nominal && el('p', { class: 'mb-0 ' + (masalah ? 'perhatian' : 'fw-bold') }, nominal))
   : el('p', { class: 'kosong' }, 'Belum ada QRIS untuk paket member.');
+const QR_TAK_TERBACA = 'QR-nya tidak terbaca otomatis, jadi pembeli mengetik nominalnya sendiri. Coba unggah gambar QRIS yang lebih jelas atau dipotong pas di kotak QR.';
+const PUSTAKA_BACA_QR = ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', 'sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx'];
+/** Isi kode QR dari gambar, atau '' kalau bukan QRIS atau tidak terbaca. Server memeriksanya lagi. */
+async function bacaQr(gambar) {
+  try {
+    await muatSkrip(...PUSTAKA_BACA_QR);
+    const img = el('img', { src: gambar });
+    await img.decode();
+    // Poster QRIS sering besar dengan QR kecil di tengah, jadi dicoba beberapa ukuran.
+    for (const sisi of [1000, 1600, 600]) {
+      const skala = Math.min(1, sisi / Math.max(img.naturalWidth, img.naturalHeight));
+      const k = el('canvas', { width: Math.round(img.naturalWidth * skala), height: Math.round(img.naturalHeight * skala) }), c = k.getContext('2d', { willReadFrequently: true });
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, k.width, k.height);
+      c.drawImage(img, 0, 0, k.width, k.height);
+      const hasil = window.jsQR(c.getImageData(0, 0, k.width, k.height).data, k.width, k.height);
+      if (hasil && hasil.data.startsWith('000201')) return hasil.data;
+    }
+  } catch { /* pustaka atau gambar gagal dimuat: QRIS tetap bisa dipakai tanpa nominal otomatis */ }
+  return '';
+}
 async function pilihGambarBayar(ambil) {
   const f = $('formBayar');
   pesanSalah(f, '');
   try {
-    gambarBayar = await ambil();
+    const gambar = await ambil(), teks = await bacaQr(gambar);
+    gambarBayar = gambar;
+    teksBayar = teks;
     $('byQris').checked = true;
-    $('isiBayar').replaceChildren(pratinjauBayar(gambarBayar, 'Belum tersimpan. Pastikan QR-nya terbaca, lalu tekan Simpan pembayaran.'));
+    $('isiBayar').replaceChildren(pratinjauBayar(gambar, 'Belum tersimpan. Tekan Simpan pembayaran.', teks ? 'QR terbaca. Nominal akan terisi otomatis untuk pembeli.' : QR_TAK_TERBACA, !teks));
   } catch (e) { pesanSalah(f, e.message); }
 }
 $('byBerkas').onchange = e => { const berkas = e.target.files[0]; if (berkas) pilihGambarBayar(() => siapkanQris(berkas)); };
@@ -699,7 +727,7 @@ $('formBayar').onsubmit = e => {
   e.preventDefault();
   const f = e.currentTarget, metode = f.elements.metode.value;
   jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
-    await admin('adminSimpanBayar', { metode, ...(gambarBayar && { gambar: gambarBayar }) });
+    await admin('adminSimpanBayar', { metode, ...(gambarBayar && { gambar: gambarBayar }), ...(teksBayar && { teks: teksBayar }) });
     $('byBerkas').value = '';
     kabar(metode === 'qris' ? 'Tersimpan. Paket member sekarang dibayar lewat QRIS kamu.' : 'Tersimpan. Paket member sekarang dibayar lewat Midtrans.');
     await MUAT.bayar();

@@ -380,6 +380,13 @@ test('gambar soal: pembahasan member mengambil gambar lewat hasilnya sendiri', (
   assert.equal(ambil(w.member).data.gambar, PNG);
   assert.equal(kode(ambil(w.post({ action: 'registrasi', nama: 'Lain', email: 'l@m.id', password: 'password1' }).data.token)), 'HASIL');
 });
+test('hasil membawa jumlah soal tiap bagian untuk menggambar nilai tertinggi', () => {
+  const w = siap(), token = tamu(w).data.access_token, buka = () => w.post({ action: 'muatUjian', access_token: token }).data;
+  assert.equal(buka().soal.length, 3);
+  assert.deepEqual(w.post({ action: 'selesaiUjian', access_token: token, jawaban: {} }).data.soal, { TWK: 1, TIU: 1, TKP: 1 });
+  assert.deepEqual(buka().hasil.soal, { TWK: 1, TIU: 1, TKP: 1 }); assert.equal(buka().hasil.package_id, 'KUIS-01');
+  assert.deepEqual(w.get({ action: 'daftarPaket' }).data.find(p => p.package_id === 'KUIS-01').soal, { TWK: 1, TIU: 1, TKP: 1 });
+});
 test('daftarPaket publik dan setup ulang tidak menimpa data', () => {
   const w = siap(); w.ctx.setupDatabase();
   assert.deepEqual(w.get({ action: 'daftarPaket' }).data.map(p => [p.package_id, p.tipe, p.harga, p.jumlah_soal]), 
@@ -397,20 +404,51 @@ const orangLain = (w, email = 'l@m.id') => w.post({ action: 'registrasi', nama: 
 
 test('QRIS paket: bawaan tetap Midtrans, admin saja yang bisa mengganti, gambar wajib, QRIS ikhlas tidak ikut berubah', () => {
   const w = siap(), ikhlas = w.post({ action: 'qris' }).data, bayar = () => w.post({ action: 'adminBayar', token: w.admin }).data;
-  assert.deepEqual(bayar(), { metode: 'midtrans', gambar: '' });
+  assert.deepEqual(bayar(), { metode: 'midtrans', gambar: '', nominal_otomatis: false, merchant: '' });
   assert.equal(kode(aturBayar(w, { gambar: undefined })), 'INPUT'); // belum ada gambar
   assert.equal(kode(aturBayar(w, { gambar: 'https://x.id/a.png' })), 'INPUT');
   assert.equal(kode(aturBayar(w, { metode: 'tunai' })), 'INPUT');
   assert.equal(bayar().metode, 'midtrans');
   assert.ok(!beli(w).data.metode); assert.equal(w.fetches.length, 1);
   for (const action of ['adminBayar', 'adminSimpanBayar', 'adminPutuskanQris']) assert.equal(kode(w.post({ action, token: w.member, metode: 'qris', gambar: QR })), 'LOGIN');
-  assert.ok(aturBayar(w, { gambar: QR2 }).ok); assert.deepEqual(bayar(), { metode: 'qris', gambar: QR2 });
+  assert.ok(aturBayar(w, { gambar: QR2 }).ok); assert.deepEqual([bayar().metode, bayar().gambar], ['qris', QR2]);
   assert.deepEqual(w.post({ action: 'qris' }).data, ikhlas);
   assert.ok(w.post({ action: 'adminSimpanQris', token: w.admin, gambar: QR }).ok);
   assert.ok(w.post({ action: 'adminHapusQris', token: w.admin }).ok);
   assert.equal(bayar().gambar, QR2); // menghapus QRIS ikhlas tidak menghapus QRIS paket
   assert.equal(kode(w.post({ action: 'qrisPaket' })), 'LOGIN'); assert.equal(w.post({ action: 'qrisPaket', token: w.member }).data.gambar, QR2);
   assert.ok(aturBayar(w, { metode: 'midtrans', gambar: undefined }).ok); assert.ok(!beli(w).data.metode);
+});
+// QRIS buatan untuk uji: susunannya seperti QRIS statis, merchant-nya tidak nyata.
+const tlv = (id, isi) => id + String(isi.length).padStart(2, '0') + isi;
+const tutupQris = (w, isi) => isi + '6304' + w.ctx.crc16_(isi + '6304');
+const isiQris = tlv('00', '01') + tlv('01', '11') + tlv('26', tlv('00', 'ID.CO.CONTOH.WWW') + tlv('01', '936000000000000001') + tlv('03', 'UMI')) + tlv('52', '8299') + tlv('53', '360');
+const ekorQris = tlv('58', 'ID') + tlv('59', 'TOKO UJI') + tlv('60', 'MEDAN') + tlv('61', '20111');
+const uraikan = teks => { const o = {}; for (let i = 0; i < teks.length;) { const n = Number(teks.slice(i + 2, i + 4)); o[teks.slice(i, i + 2)] = teks.slice(i + 4, i + 4 + n); i += 4 + n; } return o; };
+
+test('QRIS bernominal: CRC baku, nominal dari server termasuk promo dan kode unik, tujuan tidak berubah', () => {
+  const w = siap(), statis = tutupQris(w, isiQris + ekorQris); assert.equal(w.ctx.crc16_('123456789'), '29B1');
+  assert.ok(aturBayar(w, { teks: statis }).ok);
+  assert.deepEqual((({ nominal_otomatis, merchant }) => [nominal_otomatis, merchant])(w.post({ action: 'adminBayar', token: w.admin }).data), [true, 'TOKO UJI']);
+  assert.ok(w.post({ action: 'adminSimpanPromo', token: w.admin, promo: { kode: 'HEMAT20', jenis: 'persen', besar: 20, package_id: '', maks_pakai: 0, berlaku_sampai: '', status: 'aktif' } }).ok);
+  const t = beli(w, { package_id: 'MEMBER-5X', kode_promo: 'HEMAT20', amount: 1 }).data;
+  assert.deepEqual([t.harga, t.potongan, t.kode_promo], [48000, 12000, 'HEMAT20']); assert.ok(t.amount > 48000 && t.amount <= 48499);
+  const ambil = (token, order_id = t.order_id) => w.post({ action: 'qrisPaket', token, order_id, amount: 1 }).data, teks = ambil(w.member).teks, lama = uraikan(statis), baru = uraikan(teks);
+  assert.equal(baru['54'], String(t.amount)); assert.equal(baru['01'], '12'); assert.equal(teks.slice(-4), w.ctx.crc16_(teks.slice(0, -4)));
+  for (const id of ['00', '26', '52', '53', '58', '59', '60', '61']) assert.equal(baru[id], lama[id], id);
+  assert.ok(teks.indexOf(tlv('53', '360') + tlv('54', String(t.amount)) + tlv('58', 'ID')) > 0);
+  // Pesanan orang lain, pesanan yang tidak ada, dan tanpa order_id tidak mendapat QR bernominal.
+  assert.equal(ambil(orangLain(w)).teks, ''); assert.equal(ambil(w.member, 'TIDAK-ADA').teks, ''); assert.equal(w.post({ action: 'qrisPaket', token: w.member }).data.teks, '');
+});
+test('QRIS bernominal: isi QR yang rusak atau sudah bernominal ditolak, gambar baru tanpa isi mematikan nominal otomatis', () => {
+  const w = siap(), statis = tutupQris(w, isiQris + ekorQris), otomatis = () => w.post({ action: 'adminBayar', token: w.admin }).data.nominal_otomatis;
+  for (const teks of [statis.slice(0, -1) + 'x', statis.replace('TOKO UJI', 'TOKO LAN'), 'https://contoh.id', '000201', tutupQris(w, isiQris + tlv('54', '5000') + ekorQris), tutupQris(w, isiQris.replace(tlv('53', '360'), tlv('53', '840')) + ekorQris)]) {
+    assert.equal(kode(aturBayar(w, { teks })), 'INPUT', teks);
+  }
+  assert.ok(aturBayar(w).ok); assert.equal(otomatis(), false);
+  assert.ok(aturBayar(w, { gambar: undefined, teks: statis }).ok); assert.equal(otomatis(), true); // gambar lama, isinya menyusul
+  assert.ok(aturBayar(w, { gambar: undefined, metode: 'midtrans' }).ok); assert.equal(otomatis(), true);
+  assert.ok(aturBayar(w, { gambar: QR2 }).ok); assert.equal(otomatis(), false);
 });
 test('QRIS paket: kuota hanya bertambah setelah admin setuju, dan hanya sekali', () => {
   const w = siap(); aturBayar(w);

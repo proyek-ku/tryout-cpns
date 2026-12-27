@@ -46,6 +46,7 @@ var SKEMA = {
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
   Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
   // metode_bayar qris/midtrans untuk paket member. qris dan qris_paket menyimpan jumlah pecahan gambarnya.
+  // qris_paket_teks = isi kode QR dari gambar qris_paket, dipakai membuat QRIS bernominal. Kosong = gambarnya saja.
   Settings: ['kunci', 'nilai'],
   // jenis persen/rupiah. package_id kosong = semua paket kuota. maks_pakai 0 = tanpa batas. berlaku_sampai yyyy-MM-dd atau kosong.
   Promos: ['kode', 'jenis', 'besar', 'package_id', 'maks_pakai', 'berlaku_sampai', 'status', 'created_at']
@@ -132,7 +133,7 @@ var AKSI_PUBLIK = {
 var AKSI_MEMBER = {
   profil: profil_,
   checkoutMember: checkoutMember_,
-  qrisPaket: function () { return { gambar: gambarSetelan_(setelan_(), 'qris_paket') }; },
+  qrisPaket: qrisPaket_,
   konfirmasiQris: konfirmasiQris_,
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
@@ -371,14 +372,12 @@ function buatTransaksi_(paket, pembeli, kodePromo) {
 // ============================================================================
 
 function daftarPaket_() {
-  var jumlah = {};
-  tabel_('Questions').semua().forEach(function (q) {
-    jumlah[q.package_id] = (jumlah[q.package_id] || 0) + 1;
-  });
+  var jumlah = jumlahSoal_();
   return tabel_('Packages').semua().filter(aktif_).map(function (p) {
     var o = bersih_(p);
     delete o.status;
-    o.jumlah_soal = jumlah[p.package_id] || 0;
+    o.soal = jumlah[p.package_id] || { TWK: 0, TIU: 0, TKP: 0 };
+    o.jumlah_soal = o.soal.TWK + o.soal.TIU + o.soal.TKP;
     return o;
   });
 }
@@ -448,7 +447,8 @@ function buatPesananQris_(paket, pembeli, kodePromo, setelan) {
       };
       trx.tambah([t]);
     }
-    return { metode: 'qris', order_id: t.order_id, snap_token: t.snap_token, harga: dasar, amount: angka_(t.amount), dikonfirmasi: Boolean(t.dikonfirmasi) };
+    return { metode: 'qris', order_id: t.order_id, snap_token: t.snap_token, harga: dasar, amount: angka_(t.amount), dikonfirmasi: Boolean(t.dikonfirmasi),
+      kode_promo: t.kode_promo, potongan: angka_(t.potongan) };
   });
 }
 
@@ -465,6 +465,66 @@ function nominalUnik_(dasar, qris) {
   }
   if (!bebas.length) gagal_('SIBUK', 'Pesanan sedang penuh. Silakan coba lagi nanti.');
   return bebas[Math.floor(Math.random() * bebas.length)];
+}
+
+/** Gambar QRIS pemilik, ditambah isi QR yang sudah memuat nominal pesanan ini. teks kosong = pembeli mengetik nominalnya sendiri. */
+function qrisPaket_(b, userId) {
+  var s = setelan_(), t = b.order_id ? tabel_('Transactions').cari('order_id', b.order_id) : null;
+  var milik = t && t.metode === 'qris' && t.user_id === userId;
+  return {
+    gambar: gambarSetelan_(s, 'qris_paket'),
+    teks: milik && s.qris_paket_teks ? qrisBernominal_(s.qris_paket_teks, angka_(t.amount)) : '',
+    merchant: s.qris_paket_teks ? qrisMerchant_(s.qris_paket_teks) : ''
+  };
+}
+
+// Isi QRIS mengikuti EMV: deretan [2 digit nomor][2 digit panjang][isi], ditutup nomor 63 berisi CRC16.
+// Nomor yang dipakai: 01 jenis (11 statis, 12 sekali pakai), 53 mata uang, 54 nominal, 58 negara, 59 nama merchant.
+
+/** null kalau susunannya rusak. */
+function bacaTlv_(teks) {
+  var hasil = [], i = 0;
+  while (i < teks.length) {
+    var kepala = teks.substr(i, 4), n = Number(kepala.slice(2));
+    if (!/^\d{4}$/.test(kepala) || i + 4 + n > teks.length) return null;
+    hasil.push({ id: kepala.slice(0, 2), isi: teks.substr(i + 4, n) });
+    i += 4 + n;
+  }
+  return hasil;
+}
+
+function crc16_(teks) {
+  var crc = 0xFFFF;
+  for (var i = 0; i < teks.length; i++) {
+    crc ^= teks.charCodeAt(i) << 8;
+    for (var k = 0; k < 8; k++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xFFFF;
+  }
+  return ('000' + crc.toString(16).toUpperCase()).slice(-4);
+}
+
+/** Hanya QRIS rupiah yang utuh dan belum bernominal. */
+function qrisSah_(v) {
+  var teks = String(v || ''), tlv = teks.length <= 1000 ? bacaTlv_(teks) : null;
+  var ambil = function (id) { return (tlv.filter(function (x) { return x.id === id; })[0] || {}).isi; };
+  if (!tlv || !tlv.length || tlv[0].id !== '00' || tlv[tlv.length - 1].id !== '63' || ambil('53') !== '360' || ambil('58') !== 'ID' ||
+    crc16_(teks.slice(0, -4)) !== teks.slice(-4).toUpperCase()) gagal_('INPUT', 'Isi QR bukan QRIS yang sah.');
+  if (ambil('54') !== undefined) gagal_('INPUT', 'QRIS ini sudah berisi nominal. Pakai QRIS usaha yang tanpa nominal.');
+  return teks;
+}
+
+function qrisMerchant_(teks) {
+  return (bacaTlv_(teks).filter(function (x) { return x.id === '59'; })[0] || { isi: '' }).isi;
+}
+
+/** Tujuan uangnya tidak disentuh. Yang berubah hanya jenis, nominal, dan CRC. */
+function qrisBernominal_(teks, nominal) {
+  var tulis = function (id, isi) { return id + ('0' + isi.length).slice(-2) + isi; };
+  var hasil = bacaTlv_(teks).map(function (x) {
+    if (['01', '54', '55', '56', '57', '63'].indexOf(x.id) >= 0) return '';
+    if (x.id === '00') return tulis('00', x.isi) + tulis('01', '12');
+    return tulis(x.id, x.isi) + (x.id === '53' ? tulis('54', String(nominal)) : '');
+  }).join('') + '6304';
+  return hasil + crc16_(hasil);
 }
 
 /** Pembeli menyatakan sudah membayar. Hanya menandai untuk diperiksa admin, tidak pernah membuka akses. */
@@ -706,7 +766,7 @@ function muatUjian_(b) {
   }
   var paket = tabel_('Packages').cari('package_id', s.package_id) || {};
   if (s.status === 'selesai') {
-    return { selesai: true, hasil: hasilPublik_(tabel_('Results').cari('order_id', s.order_id) || hasilDihapus_(), paket) };
+    return { selesai: true, hasil: hasilDenganSoal_(tabel_('Results').cari('order_id', s.order_id) || hasilDihapus_(), paket) };
   }
   return {
     selesai: false,
@@ -727,20 +787,20 @@ function selesaiUjian_(b) {
     if (!s) gagal_('TOKEN', 'Sesi ujian tidak ditemukan.');
     var paket = tabel_('Packages').cari('package_id', s.package_id);
     var lama = tabel_('Results').cari('order_id', s.order_id);
-    if (lama) return hasilPublik_(lama, paket);
+    if (lama) return hasilDenganSoal_(lama, paket);
     if (s.status === 'selesai') hasilDihapus_();
     if (!paket) gagal_('PAKET', 'Paket ujian tidak ditemukan. Hubungi admin.');
     if (Date.now() > Date.parse(s.waktu_batas) + KONFIG.TOLERANSI_KIRIM_MENIT * 60000) {
       gagal_('WAKTU', 'Batas waktu pengiriman jawaban sudah lewat.');
     }
-    var skor = hitungSkor_(soalPaket_(s.package_id), b.jawaban);
+    var soal = soalPaket_(s.package_id), skor = hitungSkor_(soal, b.jawaban);
     var r = Object.assign({
       result_id: 'HSL-' + acak_(12), order_id: s.order_id, user_id: s.user_id, nama: s.nama, package_id: s.package_id,
       jawaban_json: JSON.stringify(skor.jawaban), waktu_selesai: iso_(new Date())
     }, kolomNilai_(skor, kkm_({}, paket)));
     tabel_('Results').tambah([r]);
     sesi.ubah(s, { status: 'selesai' });
-    return hasilPublik_(r, paket);
+    return hasilDenganSoal_(r, paket, soal);
   });
 }
 
@@ -815,11 +875,16 @@ function gambarDiPaket_(packageId, questionId) {
 function hasilPublik_(r, paket) {
   var kkm = kkm_(r, paket) || { TWK: null, TIU: null, TKP: null };
   return {
-    result_id: r.result_id, nama: r.nama, nama_paket: paket ? paket.nama_paket : '',
+    result_id: r.result_id, package_id: r.package_id, nama: r.nama, nama_paket: paket ? paket.nama_paket : '',
     kkm_twk: kkm.TWK, kkm_tiu: kkm.TIU, kkm_tkp: kkm.TKP,
     skor_twk: angka_(r.skor_twk), skor_tiu: angka_(r.skor_tiu), skor_tkp: angka_(r.skor_tkp), total_skor: angka_(r.total_skor),
     status_lulus: r.status_lulus, waktu_selesai: r.waktu_selesai
   };
+}
+
+/** Ditambah jumlah soal tiap bagian, supaya layar hasil tahu nilai tertingginya. */
+function hasilDenganSoal_(r, paket, soal) {
+  return Object.assign(hasilPublik_(r, paket), { soal: jumlahSoal_(soal || soalPaket_(r.package_id))[r.package_id] || null });
 }
 
 function tokenUjian_(b) {
@@ -847,12 +912,18 @@ function paketAda_(id) {
   return p && p.status !== 'dihapus' ? p : null;
 }
 
-function adminPaket_() {
+/** @return {{package_id: {TWK, TIU, TKP}}} jumlah soal tiap kategori */
+function jumlahSoal_(soal) {
   var jumlah = {};
-  tabel_('Questions').semua().forEach(function (q) {
+  (soal || tabel_('Questions').semua()).forEach(function (q) {
     var n = jumlah[q.package_id] = jumlah[q.package_id] || { TWK: 0, TIU: 0, TKP: 0 };
     if (punya_(n, q.kategori)) n[q.kategori]++;
   });
+  return jumlah;
+}
+
+function adminPaket_() {
+  var jumlah = jumlahSoal_();
   return tabel_('Packages').semua().filter(function (p) { return p.status !== 'dihapus'; }).map(function (p) {
     return Object.assign(bersih_(p), { soal: jumlah[p.package_id] || { TWK: 0, TIU: 0, TKP: 0 } });
   });
@@ -966,21 +1037,34 @@ function adminHapusQris_() {
 
 function adminBayar_() {
   var data = setelan_();
-  return { metode: data.metode_bayar === 'qris' ? 'qris' : 'midtrans', gambar: gambarSetelan_(data, 'qris_paket') };
+  return {
+    metode: data.metode_bayar === 'qris' ? 'qris' : 'midtrans', gambar: gambarSetelan_(data, 'qris_paket'),
+    nominal_otomatis: Boolean(data.qris_paket_teks), merchant: data.qris_paket_teks ? qrisMerchant_(data.qris_paket_teks) : ''
+  };
 }
 
-/** b.gambar opsional: tanpa gambar baru, QRIS paket yang sudah tersimpan tetap dipakai. */
+/**
+ * b.gambar opsional: tanpa gambar baru, QRIS paket yang sudah tersimpan tetap dipakai. b.teks = isi QR yang dibaca
+ * browser admin dari gambar itu. Gambar baru tanpa teks menghapus teks lama, supaya keduanya selalu QRIS yang sama.
+ */
 function adminSimpanBayar_(b) {
   var metode = pilih_(b.metode, ['midtrans', 'qris'], 'Metode bayar'), gambar = b.gambar ? gambarQrisSah_(b.gambar) : '';
+  var teks = b.teks ? qrisSah_(b.teks) : '';
   denganKunci_(function () {
     setupDatabase(); // kolom metode dan dikonfirmasi di Transactions
     if (gambar) tulisGambarSetelan_('qris_paket', gambar);
     if (metode === 'qris' && !angka_(setelan_().qris_paket)) gagal_('INPUT', 'Pasang gambar QRIS untuk paket member dulu.');
-    var t = tabel_('Settings'), lama = t.cari('kunci', 'metode_bayar');
-    if (lama) t.ubah(lama, { nilai: metode });
-    else t.tambah([{ kunci: 'metode_bayar', nilai: metode }]);
+    if (gambar || teks) tulisSetelan_('qris_paket_teks', teks);
+    tulisSetelan_('metode_bayar', metode);
   });
   return { metode: metode };
+}
+
+/** Harus dipanggil di dalam denganKunci_. */
+function tulisSetelan_(kunci, nilai) {
+  var t = tabel_('Settings'), lama = t.cari('kunci', kunci);
+  if (lama) t.ubah(lama, { nilai: nilai });
+  else t.tambah([{ kunci: kunci, nilai: nilai }]);
 }
 
 /** Harus dipanggil di dalam denganKunci_. Satu sel Sheets terlalu kecil, jadi gambar dipecah ke kunci_1, kunci_2, dst. */
@@ -1144,7 +1228,7 @@ function adminSinkronTransaksi_(b) {
 function adminHasil_(b) {
   var paket = petaPaket_();
   return daftarAdmin_('Results', b, 1000, function (r) {
-    return Object.assign(hasilPublik_(r, paket[r.package_id]), { package_id: r.package_id, diubah: r.diubah });
+    return Object.assign(hasilPublik_(r, paket[r.package_id]), { diubah: r.diubah });
   }, ['nama', 'nama_paket', 'status_lulus']);
 }
 
