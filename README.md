@@ -20,6 +20,7 @@ tryout-cpns/
 │       ├── index.js
 │       ├── ujian.js
 │       ├── admin.js
+│       ├── kkm.js          KKM standar SKD dan peringatan paket
 │       └── parser-aiken.js parser format [TWK]/[TIU]/[TKP]
 ├── CLAUDE.md               catatan untuk Claude Code
 ├── docs/                   spesifikasi
@@ -67,6 +68,25 @@ Dipilih di panel admin, tab Pembayaran.
 
 Pesanan yang sudah dibuat tetap memakai cara bayar semula walaupun pilihannya diganti.
 
+Pembayaran lewat transfer atau tunai dicatat dengan tombol **Tambah pesanan manual** di tab Transaksi. Pesanannya langsung lunas dan kuota member bertambah, jadi catat hanya setelah uangnya diterima.
+
+## Nilai ambang batas (KKM)
+
+Standar SKD 2026 (KepmenPANRB 674/2026, kebutuhan umum): TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal dalam 100 menit. Peserta lulus kalau ketiganya tercapai. Di formulir paket, tombol **Isi sesuai standar SKD** menghitung KKM dari jumlah soal paket itu dengan proporsi yang sama, misalnya 15/15/30 untuk 6/6/8 soal.
+
+KKM dicatat di setiap hasil saat ujian selesai, jadi mengubah paket tidak mengubah hasil lama.
+
+## Kelola data dari admin
+
+| Data | Bisa | Yang perlu diketahui |
+|---|---|---|
+| Paket | tambah, ubah, hapus | Hanya paket nonaktif tanpa ujian berjalan yang bisa dihapus. Soal dan gambarnya ikut hilang. Barisnya tetap ada di tab `Packages` dengan status `dihapus`, jangan dihapus manual. |
+| Soal | tambah, ubah, cari, hapus beberapa sekaligus | Nilai yang memuat soal terhapus tidak bisa dihitung ulang. |
+| Kode promo | tambah, ubah, hapus | |
+| Transaksi | pesanan manual, ubah data pembeli, hapus | Status Midtrans tidak bisa diubah. Menghapus transaksi tidak mengubah kuota. |
+| Nilai | ubah nama dan skor, hitung ulang, hapus | Total dan status lulus dihitung server. Nilai yang diubah tangan ditandai, dan dilewati saat menghitung ulang satu paket. |
+| Member | tambah, ubah, setel ulang password, hapus | Transaksi dan nilai member yang dihapus tetap tersimpan. |
+
 ## Gambar soal
 
 Gambar yang diunggah dari panel admin disimpan privat di folder Drive "Gambar Soal Tryout CPNS". Folder dibuat otomatis saat gambar pertama diunggah, dan ID-nya dicatat di Script Property `FOLDER_GAMBAR_ID`. Jangan bagikan folder atau berkasnya. Peserta menerima gambar lewat server setelah token sesinya diperiksa. Kolom `gambar_url` berisi `drive:ID` untuk gambar ini, atau alamat `https://` untuk gambar lama. Gambar yang diganti atau soalnya dihapus dipindah ke sampah Drive.
@@ -75,4 +95,8 @@ Import massal soal figural: tulis baris `GAMBAR: nama-berkas.png`, lalu pilih be
 
 ## Setelah mengubah Code.gs
 
-Setiap kali `Code.gs` berubah: Deploy > Manage deployments > Edit > New version, supaya URL tetap sama.
+1. Tempel isi `Code.gs` yang baru ke Apps Script, lalu simpan.
+2. Kalau ada kolom baru di `SKEMA`, jalankan `setupDatabase` sekali. Data lama tidak ditimpa.
+3. Deploy > Manage deployments > Edit > New version, supaya URL tetap sama.
+
+Pasang backend dulu, baru gabungkan perubahan frontend ke `main`.

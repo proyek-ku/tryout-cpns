@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=11#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=12#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
@@ -80,6 +80,24 @@ function gambarSoal(sumber, alt) {
   };
   muat();
   return kotak;
+}
+/** Nilai tiap bagian. kkm dan tercapai = null kalau server versi lama belum mengirim KKM. */
+function bagianNilai(h) {
+  return ['TWK', 'TIU', 'TKP'].map(nama => {
+    const k = nama.toLowerCase(), skor = h['skor_' + k], kkm = h['kkm_' + k] ?? null;
+    return { nama, skor, kkm, tercapai: kkm === null ? null : skor >= kkm };
+  });
+}
+/** Tabel nilai, KKM, dan tercapai atau belum, untuk layar hasil dan pembahasan. */
+function tabelNilai(h) {
+  const bagian = bagianNilai(h), adaKkm = bagian.every(b => b.kkm !== null);
+  const kepala = ['Bagian', 'Nilai', ...(adaKkm ? ['KKM', 'Keterangan'] : [])];
+  return el('div', {}, el('table', { class: 'table hasil-skor' }, el('caption', { class: 'visually-hidden' }, 'Nilai per bagian'),
+    el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
+    el('tbody', {}, ...bagian.map(b => el('tr', {}, el('th', { scope: 'row' }, b.nama), el('td', {}, b.skor),
+      adaKkm && el('td', {}, b.kkm), adaKkm && el('td', { class: b.tercapai ? 'lulus' : 'gagal' }, b.tercapai ? 'Tercapai' : 'Belum tercapai'))),
+      el('tr', { class: 'total' }, el('th', { scope: 'row' }, 'Total'), el('td', {}, h.total_skor), adaKkm && el('td', { colspan: 2 })))),
+    adaKkm && el('p', { class: 'ket-kkm' }, 'Nilai ambang batas (KKM) adalah nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.'));
 }
 const rupiah = n => 'Rp' + Number(n).toLocaleString('id-ID');
 const tanggal = s => new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });

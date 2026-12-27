@@ -223,12 +223,10 @@ function tampilHasil(h) {
   Simpan.tulis(KUNCI, simpanan);
   if (punyaIni) Simpan.hapus('siap');
 
-  const barisSkor = (nama, nilai, kelas) => el('tr', { class: kelas }, el('th', { scope: 'row' }, nama), el('td', {}, nilai));
   pesan('Hasil ujian', [
     el('p', {}, `${h.nama}, ${h.nama_paket}. Selesai ${tanggal(h.waktu_selesai)}.`),
     el('p', { id: 'statusLulus', class: 'status-lulus ' + (h.status_lulus === 'Lulus' ? 'lulus' : 'gagal') }, h.status_lulus),
-    el('table', { class: 'table hasil-skor' }, el('caption', { class: 'visually-hidden' }, 'Skor per kategori'), el('tbody', {},
-      barisSkor('TWK', h.skor_twk), barisSkor('TIU', h.skor_tiu), barisSkor('TKP', h.skor_tkp), barisSkor('Total', h.total_skor, 'total'))),
+    tabelNilai(h),
     member ? 'Pembahasan setiap soal tersedia pada riwayat skor di dashboard Anda.'
       : 'Simpan tautan ujian ini jika Anda ingin melihat skor ini kembali. Member dapat membaca pembahasan setiap soal dan melihat riwayat skor.',
     ...(ikhlas ? [dukungan()] : [])

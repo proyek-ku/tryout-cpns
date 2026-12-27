@@ -22,13 +22,21 @@ function pesanSalah(wadah, teks) {
   p.hidden = !teks;
 }
 async function jalankan(wadah, tombol, tunggu, aksi) {
-  const semula = tombol.textContent;
+  const semula = tombol.textContent, dialog = wadah.closest('.modal');
+  if (dialog) dialog.dataset.sibuk = '1';
   pesanSalah(wadah, '');
   tombol.disabled = true;
   tombol.textContent = tunggu;
   try { await aksi(); } catch (e) { pesanSalah(wadah, e.message); }
+  if (dialog) delete dialog.dataset.sibuk;
   tombol.disabled = false;
   tombol.textContent = semula;
+}
+/** Dialog tidak bisa ditutup selagi menyimpan, supaya jawaban server tidak mendarat di dialog lain. */
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('hide.bs.modal', e => { if (m.dataset.sibuk) e.preventDefault(); }));
+function tutup(id) {
+  delete $(id).dataset.sibuk;
+  modal(id).hide();
 }
 function kabar(teks) { $('kabar').textContent = teks || ''; $('kabar').hidden = !teks; }
 
@@ -46,7 +54,7 @@ $('formMasuk').onsubmit = e => {
 $('btnKeluar').onclick = () => keluar();
 function keluar(pesan) {
   try { sessionStorage.removeItem(KUNCI_TOKEN); } catch { /* mode privat */ }
-  document.querySelectorAll('.modal.show').forEach(m => bootstrap.Modal.getInstance(m).hide());
+  document.querySelectorAll('.modal.show').forEach(m => tutup(m.id));
   tampil(false);
   pesanSalah($('formMasuk'), pesan);
 }
@@ -57,19 +65,186 @@ function tampil(masuk) {
 }
 
 // ---------- tab ----------
+/** Di HP tiap baris menjadi kartu, dengan nama kolom dari data-label. */
 function tabel(kepala, baris, kosong) {
   if (!baris.length) return el('p', { class: 'kosong' }, kosong);
-  return el('div', { class: 'table-responsive' }, el('table', { class: 'table tabel-skor' },
+  return el('table', { class: 'table tabel-skor tabel-kartu' },
     el('thead', {}, el('tr', {}, ...kepala.map(k => el('th', { scope: 'col' }, k)))),
-    el('tbody', {}, ...baris.map(b => el('tr', {}, ...b.map(s => s instanceof HTMLTableCellElement ? s : el('td', {}, s instanceof Node ? s : String(s))))))));
+    el('tbody', {}, ...baris.map(b => el('tr', {}, ...b.map((s, i) => {
+      const sel = s instanceof HTMLTableCellElement ? s : el('td', {}, s instanceof Node ? s : String(s));
+      if (kepala[i]) sel.dataset.label = kepala[i]; else sel.classList.add('aksi');
+      return sel;
+    })))));
+}
+const SEKALI_TAMPIL = 50, TANPA_CARI = 8;
+/**
+ * Daftar panjang dengan pencarian, saringan, dan "Tampilkan lebih banyak". Dibuat sekali per tab, jadi kata pencarian
+ * bertahan saat datanya dimuat ulang.
+ * teks(o) = tulisan yang bisa dicari. saring = { label, pilihan(data): [[nilai, tulisan]], cocok(o, nilai) }.
+ * muat(ambil, pakai): pakai(data) hanya dipanggil untuk pemuatan terakhir, jadi jawaban yang terlambat diabaikan.
+ * aksi dan batas = server hanya mengirim sejumlah data terbaru; kalau penuh, pencarian ikut dikirim ke server.
+ */
+function buatDaftar(id, { kepala, baris, teks, cari, kosong, saring, aksi, batas = Infinity, setelah = () => {} }) {
+  let data = [], dariServer = null, sebanyak = SEKALI_TAMPIL, jeda, ke = 0, keMuat = 0;
+  const kotak = el('input', { class: 'form-control', type: 'search', placeholder: cari, 'aria-label': 'Cari ' + cari.toLowerCase(), autocomplete: 'off' });
+  const pilih = saring && el('select', { class: 'form-select', 'aria-label': saring.label });
+  const alat = el('div', { class: 'alat-daftar', hidden: true }, kotak, pilih), info = el('p', { class: 'info-daftar', role: 'status' }), wadah = el('div');
+  $(id).replaceChildren(alat, info, wadah);
+  const kata = () => kotak.value.toLowerCase().split(/\s+/).filter(Boolean);
+  function cocok() {
+    const k = kata(), nilai = pilih ? pilih.value : '';
+    return (dariServer || data).filter(o => {
+      if (nilai && !saring.cocok(o, nilai)) return false;
+      const t = teks(o).toLowerCase();
+      return k.every(x => t.includes(x));
+    });
+  }
+  function gambar() {
+    const ada = cocok(), menyaring = kata().length || (pilih && pilih.value);
+    alat.hidden = !menyaring && (saring ? !data.length : data.length <= TANPA_CARI);
+    info.textContent = menyaring ? `${ada.length} ditemukan${!dariServer && data.length >= batas ? ` di antara ${data.length} data terbaru. Ketik kata pencarian untuk mencari di semua data` : ''}.` : data.length >= batas ? `${data.length} data terbaru. Pakai pencarian untuk data yang lebih lama.` : '';
+    wadah.replaceChildren(tabel(kepala, ada.slice(0, sebanyak).map(baris), menyaring ? 'Tidak ada yang cocok. Coba kata lain atau hapus saringannya.' : kosong));
+    if (ada.length > sebanyak) wadah.append(el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: () => { sebanyak += SEKALI_TAMPIL; gambar(); } }, `Tampilkan lebih banyak (${ada.length - sebanyak} lagi)`));
+    setelah(ada);
+  }
+  function ubahSaringan() {
+    clearTimeout(jeda);
+    ke++; // jawaban pencarian sebelumnya tidak dipakai lagi
+    dariServer = null;
+    sebanyak = SEKALI_TAMPIL;
+    gambar();
+    if (data.length < batas || !kata().length) return;
+    info.textContent = 'Mencari di semua data...';
+    jeda = setTimeout(async () => {
+      const ini = ke;
+      try {
+        const r = await admin(aksi, { cari: kotak.value });
+        if (ini === ke) { dariServer = r; gambar(); }
+      } catch (e) { if (ini === ke) info.textContent = e.message; }
+    }, 500);
+  }
+  kotak.oninput = ubahSaringan;
+  if (pilih) pilih.onchange = ubahSaringan;
+  return {
+    nilaiSaring: () => pilih ? pilih.value : '',
+    cocok, gambar,
+    async muat(ambil, pakai = () => {}) {
+      const ini = ++keMuat;
+      data = []; // kalau gagal dimuat, data lama tidak boleh tampil lagi
+      dariServer = null;
+      info.textContent = '';
+      wadah.replaceChildren(el('p', { class: 'kosong' }, 'Memuat...'));
+      try {
+        const baru = await ambil();
+        if (ini !== keMuat) return; // sudah dimuat ulang lagi, misalnya pindah kuis
+        data = baru;
+        pakai(baru);
+      } catch (e) {
+        if (ini !== keMuat) return;
+        wadah.replaceChildren(el('p', { class: 'kosong' }, e.message));
+        return;
+      }
+      if (pilih) {
+        const lama = pilih.value;
+        pilih.replaceChildren(el('option', { value: '' }, saring.label), ...saring.pilihan(data).map(([value, label]) => el('option', { value }, label)));
+        if ([...pilih.options].some(o => o.value === lama)) pilih.value = lama;
+      }
+      ubahSaringan();
+    }
+  };
 }
 async function isi(id, ambil) {
   $(id).replaceChildren(el('p', { class: 'kosong' }, 'Memuat...'));
   try { $(id).replaceChildren(await ambil()); } catch (e) { $(id).replaceChildren(el('p', { class: 'kosong' }, e.message)); }
 }
-const tautan = (label, aksi) => el('button', { type: 'button', class: 'btn btn-link p-0 me-3', onclick: aksi }, label);
+const tautan = (label, aksi) => el('button', { type: 'button', class: 'btn btn-link p-0', onclick: aksi }, label);
 const BELUM_ADA_KUIS = 'Buat kuis gratis atau ujian khusus member dulu di tab Paket dan harga.';
 const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket || id;
+
+const jumlahKategori = daftar => ['TWK', 'TIU', 'TKP'].map(k => `${k} ${daftar.filter(q => q.kategori === k).length}`).join(', ');
+const aksiBaris = (...isi) => el('div', { class: 'aksi-baris' }, ...isi);
+const kecil = teks => el('small', { class: 'd-block' }, teks);
+const paketTransaksi = t => t.nama_paket || namaPaket(t.package_id);
+const statusTransaksi = t => perluDisetujui(t) ? 'Menunggu persetujuan'
+  : { paid: 'Lunas', pending: t.metode === 'qris' ? 'Belum dikonfirmasi' : 'Menunggu', expire: 'Kedaluwarsa', ditolak: 'Ditolak' }[t.status] || t.status;
+const statusPromo = p => p.status !== 'aktif' ? 'Nonaktif' : p.berlaku_sampai && p.berlaku_sampai < new Date().toLocaleDateString('sv') ? 'Berakhir' // sv = yyyy-mm-dd waktu lokal
+  : p.maks_pakai && p.terpakai >= p.maks_pakai ? 'Habis' : 'Aktif';
+const paketPromo = p => !p.package_id ? 'Semua paket kuota' : paket.some(x => x.package_id === p.package_id) ? namaPaket(p.package_id) : PAKET_DIHAPUS;
+const PAKET_DIHAPUS = 'Paket yang sudah dihapus';
+const terpilih = new Set(); // question_id yang dicentang di tab Soal
+
+const DAFTAR = {
+  paket: buatDaftar('isiPaket', {
+    kepala: ['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'KKM TWK / TIU / TKP', 'Status', ''],
+    cari: 'Nama paket', teks: p => p.nama_paket + ' ' + JENIS[p.tipe], kosong: 'Belum ada paket. Tambahkan paket pertama.',
+    baris: p => [
+      el('strong', {}, p.nama_paket), JENIS[p.tipe] || p.tipe, p.tipe !== 'member' && p.harga ? el('span', {}, rupiah(p.harga), el('small', { class: 'd-block gagal' }, 'Belum tampil, harus 0')) : rupiah(p.harga),
+      ...(p.tipe === 'member' ? [p.jumlah_kuota, '-', '-'] : ['-', p.durasi_menit + ' menit',
+        el('span', {}, `${p.passing_twk} / ${p.passing_tiu} / ${p.passing_tkp}`, ...periksaPaket(p).map(x => el('small', { class: 'd-block perhatian' }, x.singkat)))]),
+      p.status === 'aktif' ? el('td', { class: 'lulus' }, 'Aktif') : 'Nonaktif', aksiBaris(tautan('Ubah', () => bukaPaket(p)), tautan('Hapus', () => hapusPaket(p)))
+    ]
+  }),
+  promo: buatDaftar('isiPromo', {
+    kepala: ['Kode', 'Potongan', 'Berlaku untuk', 'Terpakai', 'Sampai', 'Status', ''],
+    cari: 'Kode atau paket', teks: p => p.kode + ' ' + paketPromo(p), kosong: 'Belum ada kode promo. Tambahkan kode pertama.',
+    baris: p => [
+      el('strong', {}, p.kode), p.jenis === 'persen' ? p.besar + '%' : rupiah(p.besar), paketPromo(p),
+      p.maks_pakai ? `${p.terpakai} dari ${p.maks_pakai}` : String(p.terpakai),
+      p.berlaku_sampai ? new Date(p.berlaku_sampai + 'T00:00').toLocaleDateString('id-ID', { dateStyle: 'medium' }) : 'Tanpa batas',
+      el('td', { class: statusPromo(p) === 'Aktif' ? 'lulus' : '' }, statusPromo(p)), aksiBaris(tautan('Ubah', () => bukaPromo(p)), tautan('Hapus', () => hapusPromo(p)))
+    ]
+  }),
+  soal: buatDaftar('isiSoal', {
+    kepala: ['Soal', 'Pertanyaan', 'Kunci', ''],
+    cari: 'Isi soal, opsi, atau pembahasan', kosong: 'Kuis ini belum punya soal. Pakai Import soal untuk memasukkan banyak sekaligus.',
+    teks: q => [q.pertanyaan, q.pembahasan, ...HURUF.map(h => q['opsi_' + h.toLowerCase()])].join(' '),
+    saring: { label: 'Semua kategori', pilihan: () => ['TWK', 'TIU', 'TKP'].map(k => [k, k]), cocok: (q, k) => q.kategori === k },
+    baris: q => {
+      const centang = el('input', { type: 'checkbox', class: 'form-check-input', onchange: e => { terpilih[e.target.checked ? 'add' : 'delete'](q.question_id); alatSoal(); } });
+      centang.checked = terpilih.has(q.question_id);
+      return [
+        el('label', { class: 'centang-soal' }, centang, `${soal.indexOf(q) + 1}. ${q.kategori}`), el('td', { class: 'penuh' }, el('span', { class: 'potong' }, q.pertanyaan), q.gambar_url && kecil('Bergambar')),
+        q.kategori === 'TKP' ? 'Bobot ' + HURUF.map(h => q['poin_' + h.toLowerCase()]).join('-') : HURUF.find(h => q['poin_' + h.toLowerCase()] === 5) || '-',
+        aksiBaris(tautan('Ubah', () => bukaSoal(q)), tautan('Hapus', () => hapusSoal([q])))
+      ];
+    },
+    setelah: () => alatSoal()
+  }),
+  transaksi: buatDaftar('isiTransaksi', {
+    kepala: ['Pembeli', 'Waktu', 'Paket', 'Jumlah', 'Status', ''], aksi: 'adminTransaksi', batas: 500,
+    cari: 'Nama, email, WhatsApp, atau nomor pesanan', kosong: 'Belum ada transaksi.',
+    teks: t => [t.nama, t.email, t.no_wa, t.order_id, paketTransaksi(t), t.kode_promo].join(' '),
+    saring: { label: 'Semua status', pilihan: data => [...new Set(data.map(statusTransaksi))].map(s => [s, s]), cocok: (t, s) => statusTransaksi(t) === s },
+    baris: t => [
+      pembeli(t), tanggal(t.created_at), paketTransaksi(t),
+      el('span', {}, rupiah(t.amount), t.metode === 'qris' && kecil('QRIS, disetujui manual'), t.metode === 'manual' && kecil('Manual, transfer atau tunai'), t.kode_promo && kecil(`Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)),
+      el('td', { class: t.status === 'paid' ? 'lulus' : '' }, statusTransaksi(t)),
+      aksiBaris(t.metode === 'qris' ? t.status !== 'paid' && !perluDisetujui(t) && tautan('Setujui', () => putuskan(t, true))
+        : t.status !== 'paid' ? !t.metode && tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token && tautan('Salin link ujian', e => salinLink(t, e.currentTarget)),
+      tautan('Ubah', () => bukaTransaksi(t)), tautan('Hapus', () => hapusTransaksi(t)))
+    ]
+  }),
+  hasil: buatDaftar('isiHasil', {
+    kepala: ['Nama', 'Selesai', 'Kuis', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil', ''], aksi: 'adminHasil', batas: 1000,
+    cari: 'Nama peserta atau kuis', teks: r => [r.nama, r.nama_paket, r.status_lulus].join(' '), kosong: 'Belum ada peserta yang menyelesaikan ujian.',
+    saring: { label: 'Semua kuis', pilihan: data => [...new Map([...paket.filter(p => p.tipe !== 'member'), ...data.filter(r => r.package_id)].map(x => [x.package_id, x.nama_paket || x.package_id]))], cocok: (r, id) => r.package_id === id },
+    baris: r => [
+      el('span', {}, el('strong', {}, r.nama), r.diubah && el('small', { class: 'd-block perhatian' }, 'Diubah admin ' + tanggal(r.diubah))), tanggal(r.waktu_selesai), r.nama_paket,
+      ...bagianNilai(r).map(b => el('span', { class: b.tercapai === false ? 'gagal' : '' }, b.skor, b.kkm !== null && el('small', { class: 'd-block fw-normal text-nowrap' }, 'KKM ' + b.kkm))), r.total_skor,
+      el('td', { class: r.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, r.status_lulus),
+      aksiBaris(tautan('Ubah', () => bukaHasil(r)), tautan('Hitung ulang', () => hitungUlang(r)), tautan('Hapus', () => hapusHasil(r)))
+    ],
+    setelah: () => { $('btnHitungUlang').hidden = !DAFTAR.hasil?.nilaiSaring(); }
+  }),
+  member: buatDaftar('isiMember', {
+    kepala: ['Nama', 'WhatsApp', 'Kuota', 'Paket terakhir', 'Terdaftar', ''], aksi: 'adminMember', batas: 1000,
+    cari: 'Nama, email, atau WhatsApp', teks: m => [m.nama, m.email, m.no_wa].join(' '), kosong: 'Belum ada member. Tambahkan sendiri, atau tunggu peserta mendaftar.',
+    baris: m => [
+      el('span', {}, el('strong', {}, m.nama), kecil(m.email)), m.no_wa || '-', m.kuota_tryout, m.paket_aktif || '-', tanggal(m.created_at),
+      aksiBaris(tautan('Ubah', () => bukaMember(m)), tautan('Setel password', () => bukaSandi(m)), tautan('Hapus', () => hapusMember(m)))
+    ]
+  })
+};
 
 const MUAT = {
   bayar: () => isi('isiBayar', async () => {
@@ -86,61 +261,37 @@ const MUAT = {
       el('button', { type: 'button', class: 'btn btn-outline-danger', onclick: hapusQris }, 'Hapus QRIS'))
       : el('p', { class: 'kosong' }, 'Belum ada QRIS. Bagian bayar ikhlas tersembunyi sampai gambarnya dipasang.');
   }),
-  paket: () => isi('isiPaket', async () => {
+  paket: () => DAFTAR.paket.muat(async () => {
     paket = await admin('adminPaket');
     isiPilihan();
-    return tabel(['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'Passing TWK / TIU / TKP', 'Status', ''], paket.map(p => [
-      p.nama_paket, JENIS[p.tipe] || p.tipe, p.tipe !== 'member' && p.harga ? el('span', {}, rupiah(p.harga), el('br'), el('small', { class: 'gagal' }, 'Belum tampil, harus 0')) : rupiah(p.harga),
-      ...(p.tipe === 'member' ? [p.jumlah_kuota, '-', '-'] : ['-', p.durasi_menit + ' menit', `${p.passing_twk} / ${p.passing_tiu} / ${p.passing_tkp}`]),
-      p.status === 'aktif' ? 'Aktif' : 'Nonaktif', tautan('Ubah', () => bukaPaket(p))
-    ]), 'Belum ada paket. Tambahkan paket pertama.');
+    return paket;
   }),
-  promo: () => isi('isiPromo', async () => {
-    const hariIni = new Date().toLocaleDateString('sv'); // yyyy-mm-dd waktu lokal
-    return tabel(['Kode', 'Potongan', 'Berlaku untuk', 'Terpakai', 'Sampai', 'Status', ''], (await admin('adminPromo')).map(p => [
-      el('strong', {}, p.kode), p.jenis === 'persen' ? p.besar + '%' : rupiah(p.besar), p.package_id ? namaPaket(p.package_id) : 'Semua paket kuota',
-      p.maks_pakai ? `${p.terpakai} dari ${p.maks_pakai}` : String(p.terpakai),
-      p.berlaku_sampai ? new Date(p.berlaku_sampai + 'T00:00').toLocaleDateString('id-ID', { dateStyle: 'medium' }) : 'Tanpa batas',
-      p.status !== 'aktif' ? 'Nonaktif' : p.berlaku_sampai && p.berlaku_sampai < hariIni ? 'Berakhir' : p.maks_pakai && p.terpakai >= p.maks_pakai ? 'Habis' : el('td', { class: 'lulus' }, 'Aktif'),
-      el('span', { class: 'text-nowrap' }, tautan('Ubah', () => bukaPromo(p)), tautan('Hapus', () => hapusPromo(p)))
-    ]), 'Belum ada kode promo. Tambahkan kode pertama.');
-  }),
-  soal: () => isi('isiSoal', async () => {
+  promo: () => DAFTAR.promo.muat(() => admin('adminPromo')),
+  soal: async () => {
     const id = $('soalPaket').value;
-    $('jumlahSoal').textContent = '';
-    if (!id) return el('p', { class: 'kosong' }, BELUM_ADA_KUIS);
-    soal = await admin('adminSoal', { package_id: id });
-    const n = k => soal.filter(q => q.kategori === k).length;
-    $('jumlahSoal').textContent = `${soal.length} soal: TWK ${n('TWK')}, TIU ${n('TIU')}, TKP ${n('TKP')}. Susunan SKD resmi: 30, 35, 45.`;
-    return tabel(['No', 'Kategori', 'Pertanyaan', 'Kunci', ''], soal.map((q, i) => [
-      i + 1, q.kategori, el('span', {}, el('span', { class: 'potong' }, q.pertanyaan), q.gambar_url && el('small', { class: 'text-body-secondary' }, 'Bergambar')),
-      q.kategori === 'TKP' ? 'Bobot ' + HURUF.map(h => q['poin_' + h.toLowerCase()]).join('-') : HURUF.find(h => q['poin_' + h.toLowerCase()] === 5) || '-',
-      el('span', { class: 'text-nowrap' }, tautan('Ubah', () => bukaSoal(q)), tautan('Hapus', () => bukaHapus(q)))
-    ]), 'Kuis ini belum punya soal. Pakai Import soal untuk memasukkan banyak sekaligus.');
-  }),
+    $('jumlahSoal').textContent = id ? '' : BELUM_ADA_KUIS;
+    terpilih.clear();
+    soal = [];
+    alatSoal();
+    await DAFTAR.soal.muat(async () => id ? admin('adminSoal', { package_id: id }) : [], baru => {
+      soal = baru;
+      if (soal.length) $('jumlahSoal').textContent = `${soal.length} soal: ${jumlahKategori(soal)}. Susunan SKD resmi: 30, 35, 45.`;
+    });
+  },
   import: () => pratinjau(),
-  transaksi: () => isi('isiTransaksi', async () => {
-    const daftar = await admin('adminTransaksi'), menunggu = daftar.filter(perluDisetujui);
+  transaksi: () => DAFTAR.transaksi.muat(() => admin('adminTransaksi'), daftar => {
+    const menunggu = daftar.filter(perluDisetujui);
     document.querySelector('[data-muat=transaksi]').textContent = 'Transaksi' + (menunggu.length ? ` (${menunggu.length})` : '');
     $('isiMenunggu').hidden = !menunggu.length;
     $('isiMenunggu').replaceChildren(el('h2', { class: 'h4' }, 'Menunggu persetujuan kamu'),
       el('p', {}, 'Cari nominal yang sama persis di riwayat aplikasi QRIS kamu. Jangan menyetujui hanya dari tangkapan layar pembeli.'),
-      tabel(['Dikonfirmasi', 'Pembeli', 'Paket', 'Nominal', ''], menunggu.reverse().map(t => [
-        tanggal(t.dikonfirmasi), pembeli(t), namaPaket(t.package_id), el('strong', { class: 'nominal' }, rupiah(t.amount)),
+      tabel(['Pembeli', 'Dikonfirmasi', 'Paket', 'Nominal', ''], [...menunggu].reverse().map(t => [
+        pembeli(t), tanggal(t.dikonfirmasi), paketTransaksi(t), el('strong', { class: 'nominal' }, rupiah(t.amount)),
         el('div', { class: 'd-flex gap-2' }, el('button', { type: 'button', class: 'btn btn-utama', onclick: () => putuskan(t, true) }, 'Setujui'), el('button', { type: 'button', class: 'btn btn-garis', onclick: () => putuskan(t, false) }, 'Tolak'))
       ])), el('h2', { class: 'h4 mt-5' }, 'Semua transaksi'));
-    return tabel(['Waktu', 'Pembeli', 'Paket', 'Jumlah', 'Status', ''], daftar.map(t => [
-      tanggal(t.created_at), pembeli(t), namaPaket(t.package_id),
-      t.kode_promo || t.metode === 'qris' ? el('span', {}, rupiah(t.amount), t.metode === 'qris' && el('small', { class: 'd-block' }, 'QRIS, disetujui manual'), t.kode_promo && el('small', { class: 'd-block' }, `Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)) : rupiah(t.amount),
-      el('td', { class: t.status === 'paid' ? 'lulus' : '' }, perluDisetujui(t) ? 'Menunggu persetujuan' : { paid: 'Lunas', pending: t.metode === 'qris' ? 'Belum dikonfirmasi' : 'Menunggu', expire: 'Kedaluwarsa', ditolak: 'Ditolak' }[t.status] || t.status),
-      t.metode === 'qris' ? (t.status !== 'paid' && !perluDisetujui(t) ? tautan('Setujui', () => putuskan(t, true)) : '')
-        : t.status !== 'paid' ? tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token ? tautan('Salin link ujian', e => salinLink(t, e.currentTarget)) : ''
-    ]), 'Belum ada transaksi.');
   }),
-  hasil: () => isi('isiHasil', async () => tabel(['Selesai', 'Nama', 'Kuis', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil'], (await admin('adminHasil')).map(r => [
-    tanggal(r.waktu_selesai), r.nama, r.nama_paket, r.skor_twk, r.skor_tiu, r.skor_tkp, r.total_skor,
-    el('td', { class: r.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, r.status_lulus)
-  ]), 'Belum ada peserta yang menyelesaikan ujian.'))
+  hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
+  member: () => DAFTAR.member.muat(() => admin('adminMember'))
 };
 document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') MUAT.bayar(); }));
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
@@ -159,12 +310,43 @@ function aturJenis() {
   $('ketHarga').textContent = dijual ? 'Dibayar lewat Midtrans atau QRIS, sesuai pilihan di tab Pembayaran.'
     : hargaLama ? `Harga lama ${rupiah(hargaLama)} menjadi 0 setelah disimpan.`
     : $('pTipe').value === 'guest' ? 'Selalu 0. Peserta bisa bayar seikhlasnya lewat QRIS.' : 'Selalu 0. Dibuka dengan 1 kuota member.';
+  gambarPeringatan();
+}
+const periksaPaket = p => peringatanPaket({ tipe: p.tipe, soal: p.soal, durasi: Number(p.durasi_menit), kkm: { TWK: Number(p.passing_twk), TIU: Number(p.passing_tiu), TKP: Number(p.passing_tkp) } });
+const SOAL_KOSONG = { TWK: 0, TIU: 0, TKP: 0 };
+/** Hanya mengingatkan. Paket tetap bisa disimpan. */
+function gambarPeringatan() {
+  const f = $('formPaket').elements, soal = sedangUbah ? sedangUbah.soal : SOAL_KOSONG;
+  const p = { soal, ...Object.fromEntries(Object.keys(BAWAAN).map(k => [k, f[k].value])) };
+  $('peringatanPaket').replaceChildren(...periksaPaket(p).map(x => el('li', {}, x.lengkap)));
+}
+['pDurasi', 'pTwk', 'pTiu', 'pTkp'].forEach(id => $(id).addEventListener('input', gambarPeringatan));
+$('btnStandar').onclick = () => {
+  const ada = sedangUbah && sedangUbah.soal, kosong = !ada || !(ada.TWK + ada.TIU + ada.TKP), jumlah = kosong ? STANDAR_SKD.soal : ada, kkm = kkmStandar(jumlah);
+  $('pTwk').value = kkm.TWK;
+  $('pTiu').value = kkm.TIU;
+  $('pTkp').value = kkm.TKP;
+  const penuh = Object.keys(jumlah).every(k => jumlah[k] === STANDAR_SKD.soal[k]);
+  if (penuh) $('pDurasi').value = STANDAR_SKD.menit;
+  $('ketStandar').textContent = kosong ? 'Paket ini belum punya soal, jadi dipakai angka resmi untuk 30/35/45 soal.' : penuh ? 'Diisi dengan angka resmi SKD 2026.' : `Dihitung sebanding dari ${jumlah.TWK}/${jumlah.TIU}/${jumlah.TKP} soal.`;
+  gambarPeringatan();
+};
+function hapusPaket(p) {
+  if (p.status === 'aktif') return kabar(`${p.nama_paket} masih aktif. Ubah statusnya menjadi Nonaktif dulu, baru bisa dihapus.`);
+  const n = p.soal ? p.soal.TWK + p.soal.TIU + p.soal.TKP : 0;
+  tanyaHapus(`Hapus ${p.nama_paket}?`, p.tipe === 'member' ? 'Paket ini tidak bisa dibeli lagi. Kuota yang sudah dimiliki member tetap ada.' : `${n} soal di paket ini beserta gambarnya ikut terhapus, dan pembahasannya tidak bisa dibuka lagi.${p.tipe === 'guest' ? ' Tautan kuis yang belum dibuka peserta juga tidak berlaku lagi.' : ''}`,
+    `${p.tipe === 'member' ? 'Transaksi' : 'Nilai peserta'} lama tetap tersimpan dengan nama paketnya. Paket yang dihapus tidak bisa dikembalikan.`, 'Hapus paket', async () => {
+      await admin('adminHapusPaket', { package_id: p.package_id });
+      kabar(`Paket ${p.nama_paket} dihapus.`);
+      MUAT.paket();
+    });
 }
 $('btnPaketBaru').onclick = () => bukaPaket(null);
 function bukaPaket(p) {
   sedangUbah = p;
   $('judulPaket').textContent = p ? 'Ubah paket' : 'Tambah paket';
   for (const [k, v] of Object.entries(BAWAAN)) $('formPaket').elements[k].value = p ? p[k] : v;
+  $('ketStandar').textContent = '';
   aturJenis();
   pesanSalah($('formPaket'), '');
   modal('modalPaket').show();
@@ -180,7 +362,7 @@ $('formPaket').onsubmit = e => {
     }));
     if (sedangUbah) d.package_id = sedangUbah.package_id;
     await admin('adminSimpanPaket', { paket: d });
-    modal('modalPaket').hide();
+    tutup('modalPaket');
     kabar(`Paket ${d.nama_paket} tersimpan.`);
     MUAT.paket();
   });
@@ -201,7 +383,8 @@ function bukaPromo(p) {
   const f = $('formPromo');
   $('judulPromo').textContent = p ? 'Ubah kode promo' : 'Tambah kode promo';
   $('prPaket').replaceChildren(el('option', { value: '' }, 'Semua paket kuota'),
-    ...paket.filter(x => x.tipe === 'member').map(x => el('option', { value: x.package_id }, `${x.nama_paket} (${rupiah(x.harga)})`)));
+    ...paket.filter(x => x.tipe === 'member').map(x => el('option', { value: x.package_id }, `${x.nama_paket} (${rupiah(x.harga)})`)),
+    ...(p && paketPromo(p) === PAKET_DIHAPUS ? [el('option', { value: p.package_id }, PAKET_DIHAPUS)] : [])); // tanpa ini pilihannya jatuh ke "Semua paket kuota"
   for (const [k, v] of Object.entries(PROMO_BAWAAN)) f.elements[k].value = p ? p[k] : v;
   $('prKode').readOnly = Boolean(p); // kode dipakai sebagai identitas dan tercatat di transaksi
   pesanSalah(f, '');
@@ -212,7 +395,7 @@ $('formPromo').onsubmit = e => {
   const f = e.currentTarget;
   jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
     const r = await admin('adminSimpanPromo', { promo: Object.fromEntries(Object.keys(PROMO_BAWAAN).map(k => [k, f.elements[k].value])) });
-    modal('modalPromo').hide();
+    tutup('modalPromo');
     kabar(`Kode ${r.kode} tersimpan.`);
     MUAT.promo();
   });
@@ -275,7 +458,7 @@ $('formSoal').onsubmit = e => {
     if (kategori !== 'TKP') s.kunci = HURUF.find(h => o[h].poin === 5) || '';
     if (sedangUbah) await admin('adminUbahSoal', { question_id: sedangUbah.question_id, soal: s });
     else await admin('adminImportSoal', { package_id: $('soalPaket').value, soal: [s] });
-    modal('modalSoal').hide();
+    tutup('modalSoal');
     kabar('Soal tersimpan.');
     MUAT.soal();
   });
@@ -322,15 +505,32 @@ function tanyaHapus(judul, isi, catatan, tombol, aksi, aman = false) {
 }
 $('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Memproses...', async () => {
   await aksiHapus();
-  modal('modalHapus').hide();
+  tutup('modalHapus');
 });
-function bukaHapus(q) {
-  tanyaHapus('Hapus soal ini?', q.pertanyaan.slice(0, 200), 'Soal yang dihapus tidak bisa dikembalikan.', 'Hapus soal', async () => {
-    await admin('adminHapusSoal', { question_id: q.question_id });
-    kabar('Soal dihapus.');
-    MUAT.soal();
-  });
+function hapusSoal(daftar) {
+  const satu = daftar.length === 1;
+  tanyaHapus(satu ? 'Hapus soal ini?' : `Hapus ${daftar.length} soal?`, satu ? daftar[0].pertanyaan.slice(0, 200) : `Dari ${namaPaket(daftar[0].package_id)}: ${jumlahKategori(daftar)}, beserta gambarnya.`,
+    'Soal yang dihapus tidak bisa dikembalikan. Nilai peserta tetap ada, tetapi nilai yang memuat soal ini tidak bisa dihitung ulang.', satu ? 'Hapus soal' : `Hapus ${daftar.length} soal`, async () => {
+      const r = await admin('adminHapusSoal', satu ? { question_id: daftar[0].question_id } : { question_ids: daftar.map(q => q.question_id) });
+      kabar(`${r.terhapus} soal dihapus.`);
+      MUAT.soal();
+    });
 }
+const soalTerpilih = () => soal.filter(q => terpilih.has(q.question_id));
+function alatSoal() {
+  const tampil = DAFTAR.soal ? DAFTAR.soal.cocok() : [], semua = tampil.length > 0 && tampil.every(q => terpilih.has(q.question_id)), n = soalTerpilih().length;
+  $('alatSoal').hidden = !soal.length;
+  $('btnPilihSoal').textContent = semua ? 'Batal pilih' : `Pilih semua (${tampil.length})`;
+  $('btnPilihSoal').disabled = !tampil.length;
+  $('btnHapusSoal').textContent = n ? `Hapus ${n} soal` : 'Hapus terpilih';
+  $('btnHapusSoal').disabled = !n;
+}
+$('btnPilihSoal').onclick = () => {
+  const tampil = DAFTAR.soal.cocok(), semua = tampil.every(q => terpilih.has(q.question_id));
+  tampil.forEach(q => terpilih[semua ? 'delete' : 'add'](q.question_id));
+  DAFTAR.soal.gambar();
+};
+$('btnHapusSoal').onclick = () => hapusSoal(soalTerpilih());
 
 // ---------- import ----------
 const CONTOH = `[TWK]
@@ -508,7 +708,7 @@ $('formBayar').onsubmit = e => {
 
 // ---------- transaksi ----------
 const perluDisetujui = t => t.metode === 'qris' && t.status === 'pending' && Boolean(t.dikonfirmasi);
-const pembeli = t => el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email));
+const pembeli = t => el('span', {}, el('strong', {}, t.nama), kecil(t.no_wa || t.email));
 function putuskan(t, setuju) {
   const isi = `${t.nama} - ${namaPaket(t.package_id)}\nNominal ${rupiah(t.amount)}`;
   const jalan = async () => {
@@ -542,6 +742,172 @@ $('formBersih').onsubmit = e => {
       });
   });
 };
+function isiForm(id, data) {
+  for (const [k, v] of Object.entries(data)) $(id).elements[k].value = v ?? '';
+  pesanSalah($(id), '');
+}
+/** Formulir di dalam dialog: simpan(isian) dijalankan, lalu dialog ditutup, kabar tampil, dan tabnya dimuat ulang. */
+function pasangForm(idForm, idModal, tab, simpan) {
+  $(idForm).onsubmit = e => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+      const teks = await simpan(Object.fromEntries(new FormData(f)));
+      tutup(idModal);
+      kabar(teks);
+      MUAT[tab]();
+    });
+  };
+}
+function bukaTransaksi(t) {
+  sedangUbah = t;
+  $('ketTransaksi').textContent = `${paketTransaksi(t)}, ${rupiah(t.amount)}, ${statusTransaksi(t).toLowerCase()}. Nomor pesanan ${t.order_id}.`;
+  isiForm('formTransaksi', { nama: t.nama, email: t.email, no_wa: t.no_wa });
+  modal('modalTransaksi').show();
+}
+pasangForm('formTransaksi', 'modalTransaksi', 'transaksi', async d => {
+  await admin('adminUbahTransaksi', { ...d, order_id: sedangUbah.order_id });
+  return `Data pembeli ${d.nama} tersimpan.`;
+});
+function hapusTransaksi(t) {
+  const catatan = ['Transaksi yang dihapus tidak bisa dikembalikan.'];
+  if (t.status === 'paid' && t.tipe === 'member') catatan.unshift('Kuota member tidak berubah. Kalau kuotanya perlu dikurangi, ubah di tab Member.');
+  if (t.status === 'paid' && t.kode_promo) catatan.push(`Kode ${t.kode_promo} dihitung belum terpakai oleh pembeli ini.`);
+  if (t.status !== 'paid' && !t.metode) catatan.push('Kalau pembeli masih sempat membayar tagihannya, kuotanya tidak akan bertambah.');
+  if (perluDisetujui(t)) catatan.push('Pembeli sudah menyatakan membayar, jadi cek dulu uang masuknya.');
+  if (t.access_token) catatan.push('Tautan kuis yang belum dibuka tidak bisa dipakai lagi. Nilai yang sudah ada tetap tersimpan.');
+  tanyaHapus('Hapus transaksi ini?', `${t.nama} - ${paketTransaksi(t)}\n${rupiah(t.amount)}, ${statusTransaksi(t).toLowerCase()}`, catatan.join(' '), 'Hapus transaksi', async () => {
+    await admin('adminHapusTransaksi', { order_id: t.order_id });
+    kabar(`Transaksi ${t.nama} dihapus.`);
+    MUAT.transaksi();
+  });
+}
+
+// ---------- pesanan manual ----------
+let calonMember = [], refManual = '';
+$('btnManual').onclick = async () => {
+  const dijual = paket.filter(p => p.tipe === 'member');
+  if (!dijual.length) return kabar('Buat paket kuota member dulu di tab Paket dan harga.');
+  refManual = crypto.randomUUID(); // satu per formulir, supaya kirim ulang tidak menambah kuota dua kali
+  $('mnPaket').replaceChildren(...dijual.map(p => el('option', { value: p.package_id }, `${p.nama_paket}, ${p.jumlah_kuota} kuota`)));
+  isiForm('formManual', { amount: dijual[0].harga });
+  $('mnCari').value = '';
+  calonMember = [];
+  $('mnMember').replaceChildren();
+  $('ketMnMember').textContent = 'Memuat member...';
+  modal('modalManual').show();
+  await cariCalon();
+};
+let keCalon = 0, jedaCalon;
+async function cariCalon() {
+  const ini = ++keCalon;
+  try {
+    const r = await admin('adminMember', { cari: $('mnCari').value });
+    if (ini !== keCalon) return;
+    calonMember = r;
+    const lama = $('mnMember').value;
+    $('mnMember').replaceChildren(el('option', { value: '' }, r.length ? 'Pilih member' : 'Tidak ada yang cocok'), ...r.slice(0, 100).map(m => el('option', { value: m.user_id }, `${m.nama} (${m.email})`)));
+    $('mnMember').value = r.some(m => m.user_id === lama) ? lama : r.length === 1 ? r[0].user_id : '';
+    ketCalon();
+  } catch (e) { if (ini === keCalon) $('ketMnMember').textContent = e.message; }
+}
+function ketCalon() {
+  const m = calonMember.find(x => x.user_id === $('mnMember').value);
+  $('ketMnMember').textContent = m ? `Kuota sekarang ${m.kuota_tryout}.` : calonMember.length ? `${calonMember.length} member ditemukan.` : 'Member harus terdaftar dulu. Tambahkan di tab Member.';
+}
+$('mnCari').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; // Enter mencari, bukan menyimpan
+$('mnCari').oninput = () => {
+  // Pilihan lama dilepas dulu, supaya pesanan tidak masuk ke hasil pencarian sebelumnya.
+  keCalon++;
+  $('mnMember').value = '';
+  $('ketMnMember').textContent = 'Mencari...';
+  clearTimeout(jedaCalon);
+  jedaCalon = setTimeout(cariCalon, 400);
+};
+$('mnMember').onchange = ketCalon;
+$('mnPaket').onchange = () => { $('mnJumlah').value = paket.find(p => p.package_id === $('mnPaket').value).harga; };
+pasangForm('formManual', 'modalManual', 'transaksi', async d => {
+  if (!d.user_id) throw new Error('Pilih member dulu.');
+  const nama = $('mnMember').selectedOptions[0].textContent, r = await admin('adminPesananManual', { ...d, ref: refManual });
+  return `Pesanan ${nama} tersimpan. Kuotanya sekarang ${r.kuota_tryout}.`;
+});
+
+// ---------- nilai peserta ----------
+function bukaHasil(r) {
+  sedangUbah = r;
+  $('ketHasil').textContent = `${r.nama_paket}, selesai ${tanggal(r.waktu_selesai)}.`;
+  isiForm('formHasil', { nama: r.nama, skor_twk: r.skor_twk, skor_tiu: r.skor_tiu, skor_tkp: r.skor_tkp });
+  for (const [id, kkm] of [['ket_hTwk', r.kkm_twk], ['ket_hTiu', r.kkm_tiu], ['ket_hTkp', r.kkm_tkp]]) $(id).textContent = kkm == null ? '' : 'KKM ' + kkm;
+  modal('modalHasil').show();
+}
+pasangForm('formHasil', 'modalHasil', 'hasil', async d => {
+  const r = await admin('adminUbahHasil', { ...d, result_id: sedangUbah.result_id });
+  return `Nilai ${d.nama} tersimpan: total ${r.total_skor}, ${r.status_lulus.toLowerCase()}.`;
+});
+function hapusHasil(r) {
+  tanyaHapus('Hapus nilai ini?', `${r.nama} - ${r.nama_paket}\nTotal ${r.total_skor}, ${r.status_lulus.toLowerCase()}`,
+    'Nilai, jawaban, dan pembahasannya hilang dari riwayat peserta dan tidak bisa dikembalikan. Kuota yang sudah terpakai tidak kembali.', 'Hapus nilai', async () => {
+      await admin('adminHapusHasil', { result_id: r.result_id });
+      kabar(`Nilai ${r.nama} dihapus.`);
+      MUAT.hasil();
+    });
+}
+function hitungUlang(r) {
+  tanyaHapus('Hitung ulang nilai ini?', `${r.nama} - ${r.nama_paket}`, 'Jawaban peserta dinilai lagi dengan kunci yang sekarang. KKM tetap yang tercatat saat ujian selesai.' + (r.diubah ? ' Nilai yang kamu ubah sendiri akan diganti hasil hitungan.' : ''), 'Hitung ulang', async () => {
+    const n = await admin('adminHitungUlang', { result_id: r.result_id });
+    kabar(n.berubah ? `Nilai ${r.nama} sudah diperbarui.` : `Nilai ${r.nama} sudah sesuai kunci, tidak ada yang berubah.`);
+    MUAT.hasil();
+  }, true);
+}
+$('btnHitungUlang').onclick = () => {
+  const package_id = DAFTAR.hasil.nilaiSaring();
+  tanyaHapus('Hitung ulang semua nilai paket ini?', 'Semua jawaban peserta dinilai lagi dengan kunci yang sekarang. KKM tetap yang tercatat saat ujian selesai.',
+    'Nilai yang diubah tangan dan nilai yang soalnya sudah dihapus dilewati.', 'Hitung ulang', async () => {
+      const n = await admin('adminHitungUlang', { package_id });
+      kabar(`${n.dihitung} nilai dihitung ulang, ${n.berubah} berubah${n.dilewati ? `, ${n.dilewati} dilewati` : ''}.`);
+      MUAT.hasil();
+    }, true);
+};
+
+// ---------- member ----------
+$('btnMemberBaru').onclick = () => bukaMember(null);
+function bukaMember(m) {
+  sedangUbah = m;
+  $('judulMember').textContent = m ? 'Ubah member' : 'Tambah member';
+  $('kotakSandiBaru').hidden = Boolean(m);
+  isiForm('formMember', { nama: m?.nama, email: m?.email, no_wa: m?.no_wa, kuota_tryout: m ? m.kuota_tryout : 0, password: '' });
+  modal('modalMember').show();
+}
+pasangForm('formMember', 'modalMember', 'member', async ({ password, kuota_tryout, ...d }) => {
+  // Kuota hanya dikirim kalau diubah, supaya pembelian yang masuk selagi formulir terbuka tidak tertimpa.
+  if (!sedangUbah) Object.assign(d, { password, kuota_tryout });
+  else if (Number(kuota_tryout) !== sedangUbah.kuota_tryout || kuota_tryout === '') Object.assign(d, { user_id: sedangUbah.user_id, kuota_tryout, kuota_awal: sedangUbah.kuota_tryout });
+  else d.user_id = sedangUbah.user_id;
+  await admin('adminSimpanMember', { member: d });
+  return `Member ${d.nama} tersimpan.`;
+});
+function bukaSandi(m) {
+  sedangUbah = m;
+  $('ketSandi').textContent = `${m.nama} (${m.email})`;
+  isiForm('formSandi', { password: '' });
+  modal('modalSandi').show();
+}
+pasangForm('formSandi', 'modalSandi', 'member', async d => {
+  await admin('adminSandiMember', { user_id: sedangUbah.user_id, password: d.password });
+  return `Password ${sedangUbah.nama} sudah diganti.`;
+});
+/** Tanpa huruf dan angka yang mirip (0/o, 1/l/i), supaya mudah dibacakan lewat telepon. */
+document.querySelectorAll('[data-acak]').forEach(b => {
+  b.onclick = () => { $(b.dataset.acak).value = [...crypto.getRandomValues(new Uint8Array(10))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join(''); };
+});
+function hapusMember(m) {
+  tanyaHapus(`Hapus ${m.nama}?`, `${m.email}\nAkun dan sisa ${m.kuota_tryout} kuotanya hilang, dan member ini tidak bisa masuk lagi.`,
+    'Transaksi dan nilainya tetap tersimpan. Pesanan yang belum lunas tidak akan bisa menambah kuota. Akun yang dihapus tidak bisa dikembalikan.', 'Hapus member', async () => {
+      await admin('adminHapusMember', { user_id: m.user_id });
+      kabar(`Member ${m.nama} dihapus.`);
+      MUAT.member();
+    });
+}
 async function salinLink(t, tombol) {
   const url = new URL('ujian#' + t.access_token, location.href).href;
   try { await navigator.clipboard.writeText(url); tombol.textContent = 'Tersalin'; } catch { kabar('Link ujian: ' + url); }

@@ -1,0 +1,289 @@
+// Kelola data dari admin: KKM, paket, soal, transaksi, nilai, dan member. Semua lewat doPost, seperti browser.
+const test = require('node:test'), assert = require('node:assert/strict'), crypto = require('crypto');
+const buat = require('./gas-palsu');
+const KEY = 'SIGNATURE-KEY-UJI', opsi = { A: 'a', B: 'b', C: 'c', D: 'd', E: 'e' };
+const TWK = { kategori: 'TWK', pertanyaan: 'P1', opsi, kunci: 'B' }, TIU = { ...TWK, kategori: 'TIU', kunci: 'A' };
+const TKP = { kategori: 'TKP', pertanyaan: 'P3', opsi, poin: { A: 3, B: 5, C: 1, D: 4, E: 2 } };
+const PNG = 'data:image/png;base64,iVBORw0KGgoA' + 'AAAA'.repeat(30);
+const kode = r => r.error && r.error.kode;
+
+function siap() {
+  const w = buat();
+  Object.assign(w.props, { MIDTRANS_SERVER_KEY: 'S', MIDTRANS_SIGNATURE_KEY: KEY, ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'rahasia-admin' });
+  w.ctx.setupDatabase(); w.ctx.isiPaketContoh();
+  const token = w.post({ action: 'adminLogin', username: 'admin', password: 'rahasia-admin' }).data.token;
+  w.admin = (action, d = {}) => w.post({ action, token, ...d });
+  for (const package_id of ['KUIS-01', 'UJIAN-01']) assert.ok(w.admin('adminImportSoal', { package_id, soal: [TWK, TIU, TKP] }).ok);
+  const r = w.post({ action: 'registrasi', nama: 'Sari', email: 'sari@mail.com', no_wa: '081234567890', password: 'password1' }).data;
+  w.member = (action, d = {}) => w.post({ action, token: r.token, ...d });
+  w.userId = w.baris('Users')[0].user_id;
+  return w;
+}
+const paket = (w, id) => w.admin('adminPaket').data.find(p => p.package_id === id);
+const aturPaket = (w, id, x) => { const r = w.admin('adminSimpanPaket', { paket: { ...paket(w, id), ...x } }); assert.ok(r.ok, JSON.stringify(r)); };
+const kuota = w => w.member('profil').data.kuota_tryout;
+const isiKuota = (w, n) => { const b = w.sheets.Users.d; b[1][b[0].indexOf('kuota_tryout')] = n; };
+const mulai = (w, package_id = 'UJIAN-01') => w.member('mulaiUjianMember', { package_id });
+/** Mengerjakan UJIAN-01. Pilihan bawaan bernilai 5 / 5 / 4. */
+function kerjakan(w, pilih = ['B', 'A', 'D']) {
+  if (kuota(w) < 1) isiKuota(w, 1);
+  const { access_token } = mulai(w).data, soal = w.post({ action: 'muatUjian', access_token }).data.soal;
+  const r = w.post({ action: 'selesaiUjian', access_token, jawaban: Object.fromEntries(soal.map((s, i) => [s.question_id, pilih[i]])) });
+  return { ...r.data, access_token };
+}
+const webhook = (w, id, amount) => {
+  const n = { order_id: id, status_code: '200', gross_amount: amount + '.00', transaction_status: 'settlement' };
+  n.signature_key = crypto.createHash('sha512').update(n.order_id + n.status_code + n.gross_amount + KEY).digest('hex');
+  return w.post(n);
+};
+const kkm = h => [h.kkm_twk, h.kkm_tiu, h.kkm_tkp];
+
+// ---------- KKM ----------
+test('KKM dicatat saat ujian selesai, jadi mengubah paket tidak mengubah hasil lama', () => {
+  const w = siap(); aturPaket(w, 'UJIAN-01', { passing_twk: 5, passing_tiu: 5, passing_tkp: 4 });
+  const h = kerjakan(w);
+  assert.deepEqual([kkm(h), h.status_lulus], [[5, 5, 4], 'Lulus']);
+  aturPaket(w, 'UJIAN-01', { passing_twk: 65, passing_tiu: 80, passing_tkp: 166 });
+  const [r] = w.member('riwayat').data;
+  assert.deepEqual([kkm(r), r.status_lulus], [[5, 5, 4], 'Lulus']);
+  assert.deepEqual(kkm(w.member('pembahasan', { result_id: r.result_id }).data.hasil), [5, 5, 4]);
+  assert.deepEqual(kkm(w.post({ action: 'muatUjian', access_token: h.access_token }).data.hasil), [5, 5, 4]);
+});
+test('KKM: hasil lama tanpa kolom memakai passing paketnya, KKM 0 tidak dianggap kosong', () => {
+  const w = siap(); kerjakan(w);
+  const d = w.sheets.Results.d; d.forEach((b, i) => { d[i] = b.slice(0, 12); }); // tab dari versi sebelum KKM
+  assert.deepEqual(kkm(w.member('riwayat').data[0]), [65, 80, 166]);
+  w.ctx.setupDatabase();
+  assert.equal(d[0].slice(12).join(), 'kkm_twk,kkm_tiu,kkm_tkp,diubah');
+  aturPaket(w, 'UJIAN-01', { passing_twk: 0, passing_tiu: 0, passing_tkp: 0 });
+  assert.deepEqual(kkm(kerjakan(w)), [0, 0, 0]);
+  aturPaket(w, 'UJIAN-01', { passing_twk: 65 });
+  assert.equal(w.member('riwayat').data[0].kkm_twk, 0);
+});
+
+// ---------- paket ----------
+test('hapus paket: ditolak selama aktif atau ada ujian berjalan; soal dan gambar hilang, nilai dan nama paket tetap', () => {
+  const w = siap(), hapus = () => w.admin('adminHapusPaket', { package_id: 'UJIAN-01' });
+  assert.ok(w.admin('adminImportSoal', { package_id: 'UJIAN-01', soal: [{ ...TIU, gambar: PNG }] }).ok);
+  assert.equal(kode(hapus()), 'PAKET');
+  kerjakan(w); isiKuota(w, 1); const { access_token } = mulai(w).data;
+  aturPaket(w, 'UJIAN-01', { status: 'nonaktif' });
+  assert.equal(kode(hapus()), 'PAKET'); assert.equal(w.baris('Questions').length, 7);
+  w.post({ action: 'selesaiUjian', access_token, jawaban: {} });
+  assert.deepEqual(hapus().data, { soal: 4 });
+  assert.equal(paket(w, 'UJIAN-01'), undefined);
+  assert.ok(w.baris('Questions').every(q => q.package_id === 'KUIS-01'));
+  assert.ok(Object.values(w.drive.berkas).filter(f => f.mimeType === 'image/png').every(f => f.trashed));
+  const [r] = w.member('riwayat').data;
+  assert.equal(r.nama_paket, 'Tryout SKD Member 1'); assert.deepEqual(kkm(r), [65, 80, 166]);
+  assert.equal(w.admin('adminHasil').data[0].nama_paket, 'Tryout SKD Member 1');
+  assert.deepEqual(w.member('pembahasan', { result_id: r.result_id }).data.soal, []);
+  assert.equal(kode(hapus()), 'PAKET'); // sudah tidak ada
+});
+test('paket yang dihapus tidak bisa dihidupkan, diisi soal, dibuka, atau dipakai promo', () => {
+  const w = siap(), lama = paket(w, 'KUIS-01'), kuotaLama = paket(w, 'MEMBER-1X');
+  const { access_token } = w.post({ action: 'checkoutGuest', package_id: 'KUIS-01', nama: 'Budi', no_wa: '081234567890' }).data; // belum mulai
+  const t = w.member('checkoutMember', { package_id: 'MEMBER-1X' }).data;
+  for (const p of [lama, kuotaLama]) { aturPaket(w, p.package_id, { status: 'nonaktif' }); assert.ok(w.admin('adminHapusPaket', { package_id: p.package_id }).ok); }
+  assert.equal(kode(w.admin('adminSimpanPaket', { paket: lama })), 'PAKET');
+  assert.equal(kode(w.admin('adminImportSoal', { package_id: 'KUIS-01', soal: [TWK] })), 'PAKET');
+  assert.equal(kode(w.post({ action: 'muatUjian', access_token })), 'PAKET');
+  assert.equal(kode(w.admin('adminSimpanPromo', { promo: { kode: 'HEMAT', jenis: 'persen', besar: 10, package_id: 'MEMBER-1X', maks_pakai: 0, status: 'aktif' } })), 'INPUT');
+  assert.ok(!w.get({ action: 'daftarPaket' }).data.some(p => ['KUIS-01', 'MEMBER-1X'].includes(p.package_id)));
+  webhook(w, t.order_id, 15000); assert.equal(kuota(w), 1); // tagihan yang sudah telanjur dibuat tetap menambah kuota
+  assert.equal(w.admin('adminTransaksi').data.find(x => x.order_id === t.order_id).nama_paket, 'Sekali Ujian');
+});
+test('adminPaket membawa jumlah soal per kategori untuk menghitung KKM standar', () => {
+  const w = siap(); w.admin('adminImportSoal', { package_id: 'UJIAN-01', soal: [TWK, TKP, TKP] });
+  assert.deepEqual(paket(w, 'UJIAN-01').soal, { TWK: 2, TIU: 1, TKP: 3 }); assert.deepEqual(paket(w, 'MEMBER-1X').soal, { TWK: 0, TIU: 0, TKP: 0 });
+});
+
+// ---------- soal ----------
+test('hapus beberapa soal sekaligus beserta gambarnya, soal lain tidak berubah', () => {
+  const w = siap(); w.admin('adminImportSoal', { package_id: 'KUIS-01', soal: [{ ...TIU, pertanyaan: '=1+1', gambar: PNG }, { ...TWK, pertanyaan: '0123' }] });
+  const soal = w.admin('adminSoal', { package_id: 'KUIS-01' }).data, buang = soal.filter(q => q.pertanyaan !== '0123').map(q => q.question_id);
+  const lain = w.admin('adminSoal', { package_id: 'UJIAN-01' }).data;
+  for (const question_ids of [[], 'x', ['TIDAK-ADA']]) assert.ok(kode(w.admin('adminHapusSoal', { question_ids })), JSON.stringify(question_ids));
+  assert.deepEqual(w.admin('adminHapusSoal', { question_ids: [...buang, buang[0], 'TIDAK-ADA'] }).data, { terhapus: 4 });
+  assert.deepEqual(w.admin('adminSoal', { package_id: 'KUIS-01' }).data, soal.filter(q => q.pertanyaan === '0123'));
+  assert.deepEqual(w.admin('adminSoal', { package_id: 'UJIAN-01' }).data, lain);
+  assert.ok(Object.values(w.drive.berkas).filter(f => f.mimeType === 'image/png').every(f => f.trashed));
+});
+
+// ---------- transaksi ----------
+const manual = (w, x = {}) => w.admin('adminPesananManual', { user_id: w.userId, package_id: 'MEMBER-5X', amount: 60000, ref: 'form-0001', ...x });
+const trx = w => w.admin('adminTransaksi').data;
+test('pesanan manual: langsung lunas dan menambah kuota, kirim ulang formulir yang sama tidak menggandakan', () => {
+  const w = siap(), a = manual(w);
+  assert.equal(a.data.kuota_tryout, 5); assert.equal(manual(w).data.order_id, a.data.order_id); assert.equal(kuota(w), 5);
+  const [t] = trx(w);
+  assert.deepEqual([t.metode, t.status, t.amount, t.nama, t.nama_paket, t.no_wa], ['manual', 'paid', 60000, 'Sari', 'Paket 5x Tryout', '081234567890']);
+  assert.ok(manual(w, { ref: 'form-0002', package_id: 'MEMBER-1X', amount: '10000' }).ok); assert.equal(kuota(w), 6);
+  assert.equal(kode(manual(w, { amount: 50000 })), 'TRANSAKSI'); assert.equal(kuota(w), 6); // formulir lama, isinya sudah beda
+  assert.equal(w.fetches.length, 0);
+  assert.equal(kode(w.admin('adminSinkronTransaksi', { order_id: t.order_id })), 'TRANSAKSI');
+  assert.equal(kode(w.admin('adminPutuskanQris', { order_id: t.order_id, setuju: true })), 'TRANSAKSI');
+});
+test('pesanan manual: member, paket kuota, nominal, dan ref wajib sah, dan yang ditolak tidak meninggalkan baris', () => {
+  const w = siap();
+  for (const [x, k] of [[{ user_id: 'USR-X' }, 'MEMBER'], [{ user_id: '' }, 'MEMBER'], [{ package_id: 'UJIAN-01' }, 'PAKET'], [{ package_id: 'KUIS-01' }, 'PAKET'], [{ package_id: '' }, 'PAKET'], [{ amount: -1 }, 'INPUT'], [{ amount: '' }, 'INPUT'], [{ amount: 1.5 }, 'INPUT'], [{ ref: '' }, 'INPUT']])
+    assert.equal(kode(manual(w, x)), k, JSON.stringify(x));
+  assert.equal(w.baris('Transactions').length, 0); assert.equal(kuota(w), 0);
+});
+test('ubah transaksi: hanya nama, email, dan no WA; status, nominal, dan kuota tidak bisa diubah dari sini', () => {
+  const w = siap(), t = w.member('checkoutMember', { package_id: 'MEMBER-1X' }).data;
+  const ubah = x => w.admin('adminUbahTransaksi', { order_id: t.order_id, nama: 'Sari Dewi', email: 'BARU@mail.com', no_wa: '0812-0000-0000', ...x });
+  assert.ok(ubah({ status: 'paid', amount: 1, metode: 'manual', user_id: 'X' }).ok);
+  const b = w.baris('Transactions')[0];
+  assert.deepEqual([b.nama, b.email, b.no_wa, b.status, b.amount, b.metode, b.user_id], ['Sari Dewi', 'baru@mail.com', '081200000000', 'pending', 15000, '', w.userId]);
+  assert.equal(kuota(w), 0);
+  for (const x of [{ nama: '' }, { email: 'salah' }, { no_wa: 'abc' }]) assert.equal(kode(ubah(x)), 'INPUT');
+  assert.equal(kode(ubah({ order_id: 'X' })), 'TRANSAKSI');
+  webhook(w, t.order_id, 15000); assert.equal(kuota(w), 1); // tetap lunas lewat webhook
+});
+test('hapus transaksi lunas tidak mengubah kuota', () => {
+  const w = siap(); manual(w); const [t] = trx(w);
+  assert.deepEqual(w.admin('adminHapusTransaksi', { order_id: t.order_id }).data, { terhapus: 1 });
+  assert.equal(trx(w).length, 0); assert.equal(kuota(w), 5);
+  assert.equal(kode(w.admin('adminHapusTransaksi', { order_id: t.order_id })), 'TRANSAKSI');
+});
+
+// ---------- nilai ----------
+const hasil = w => w.admin('adminHasil').data;
+test('ubah nilai: total dan status dihitung server dari KKM yang tercatat, lalu ditandai', () => {
+  const w = siap(); aturPaket(w, 'UJIAN-01', { passing_twk: 10, passing_tiu: 5, passing_tkp: 4 });
+  const { result_id } = kerjakan(w); aturPaket(w, 'UJIAN-01', { passing_twk: 65 });
+  assert.equal(hasil(w)[0].diubah, '');
+  const ubah = x => w.admin('adminUbahHasil', { result_id, nama: 'Sari D', skor_twk: 10, skor_tiu: 5, skor_tkp: 4, total_skor: 999, status_lulus: 'Tidak Lulus', kkm_twk: 0, ...x });
+  assert.ok(ubah().ok);
+  const [h] = hasil(w); assert.deepEqual([h.nama, h.total_skor, h.status_lulus, h.kkm_twk], ['Sari D', 19, 'Lulus', 10]); assert.match(h.diubah, /^\d{4}-/);
+  assert.ok(ubah({ skor_tkp: 3 }).ok); assert.equal(hasil(w)[0].status_lulus, 'Tidak Lulus');
+  for (const x of [{ skor_twk: -1 }, { skor_tiu: '' }, { skor_tkp: 1.5 }, { nama: '' }]) assert.equal(kode(ubah(x)), 'INPUT');
+  assert.equal(kode(ubah({ result_id: 'X' })), 'HASIL');
+  assert.equal('diubah' in w.member('riwayat').data[0], false); // catatan untuk admin saja
+});
+test('hapus nilai: tautan ujian lama tidak error dan tidak bisa dinilai ulang', () => {
+  const w = siap(), h = kerjakan(w);
+  assert.ok(w.admin('adminHapusHasil', { result_id: h.result_id }).ok);
+  assert.equal(w.member('riwayat').data.length, 0); assert.equal(kuota(w), 0);
+  assert.equal(kode(w.post({ action: 'muatUjian', access_token: h.access_token })), 'HASIL');
+  assert.equal(kode(w.post({ action: 'selesaiUjian', access_token: h.access_token, jawaban: {} })), 'HASIL');
+  assert.equal(w.baris('Results').length, 0);
+  assert.equal(kode(w.admin('adminHapusHasil', { result_id: h.result_id })), 'HASIL');
+});
+test('hitung ulang memakai kunci terbaru dan KKM yang tercatat', () => {
+  const w = siap(); aturPaket(w, 'UJIAN-01', { passing_twk: 5, passing_tiu: 5, passing_tkp: 4 });
+  const h = kerjakan(w, ['C', 'A', 'D']); assert.equal(h.status_lulus, 'Tidak Lulus');
+  const q = w.admin('adminSoal', { package_id: 'UJIAN-01' }).data[0];
+  w.admin('adminUbahSoal', { question_id: q.question_id, soal: { ...TWK, kunci: 'C' } }); aturPaket(w, 'UJIAN-01', { passing_twk: 65 });
+  assert.deepEqual(w.admin('adminHitungUlang', { result_id: h.result_id }).data, { dihitung: 1, berubah: 1, dilewati: 0 });
+  const [r] = hasil(w); assert.deepEqual([r.skor_twk, r.total_skor, r.status_lulus, r.kkm_twk], [5, 14, 'Lulus', 5]);
+});
+test('hitung ulang satu paket melewati nilai yang diubah tangan dan yang soalnya sudah dihapus', () => {
+  const w = siap(), a = kerjakan(w), b = kerjakan(w), soal = w.admin('adminSoal', { package_id: 'UJIAN-01' }).data;
+  w.admin('adminUbahHasil', { result_id: a.result_id, nama: 'Sari', skor_twk: 100, skor_tiu: 5, skor_tkp: 4 });
+  w.admin('adminUbahSoal', { question_id: soal[0].question_id, soal: { ...TWK, kunci: 'C' } });
+  assert.deepEqual(w.admin('adminHitungUlang', { package_id: 'UJIAN-01' }).data, { dihitung: 1, berubah: 1, dilewati: 1 });
+  const cari = id => hasil(w).find(h => h.result_id === id);
+  assert.equal(cari(a.result_id).skor_twk, 100); assert.equal(cari(b.result_id).skor_twk, 0);
+  assert.ok(w.admin('adminHitungUlang', { result_id: a.result_id }).ok); // dipilih sendiri: kembali ke hitungan server
+  assert.deepEqual([cari(a.result_id).skor_twk, cari(a.result_id).diubah], [0, '']);
+  w.admin('adminHapusSoal', { question_id: soal[1].question_id });
+  assert.equal(kode(w.admin('adminHitungUlang', { result_id: b.result_id })), 'SOAL'); assert.equal(cari(b.result_id).skor_tiu, 5);
+  assert.deepEqual(w.admin('adminHitungUlang', { package_id: 'UJIAN-01' }).data, { dihitung: 0, berubah: 0, dilewati: 2 });
+  for (const x of [{}, { result_id: 'X' }]) assert.equal(kode(w.admin('adminHitungUlang', x)), 'HASIL');
+});
+
+// ---------- member ----------
+const simpanMember = (w, x) => w.admin('adminSimpanMember', { member: x });
+const masuk = (w, email, password) => w.post({ action: 'login', email, password });
+test('member: daftar tanpa hash, tambah, ubah, dan email tetap unik', () => {
+  const w = siap(), daftar = () => w.admin('adminMember').data;
+  assert.doesNotMatch(JSON.stringify(daftar()), /password|v1\$/);
+  assert.deepEqual([daftar()[0].email, daftar()[0].no_wa, daftar()[0].kuota_tryout], ['sari@mail.com', '081234567890', 0]);
+  const baru = { nama: 'Budi', email: 'Budi@Mail.com', no_wa: '', kuota_tryout: 3, password: 'sandi-budi' };
+  for (const x of [{ password: 'pendek' }, { password: undefined }, { nama: '' }, { email: '' }, { kuota_tryout: -1 }, { kuota_tryout: 'x' }]) assert.equal(kode(simpanMember(w, { ...baru, ...x })), 'INPUT', JSON.stringify(x));
+  const { user_id } = simpanMember(w, baru).data;
+  assert.equal(masuk(w, 'budi@mail.com', 'sandi-budi').data.profil.kuota_tryout, 3);
+  assert.equal(kode(simpanMember(w, { ...baru, email: 'SARI@mail.com' })), 'EMAIL');
+  assert.equal(kode(simpanMember(w, { user_id, nama: 'Budi', email: 'sari@mail.com' })), 'EMAIL');
+  assert.ok(simpanMember(w, { user_id, nama: 'Budi S', email: 'budi@mail.com', no_wa: '081111111111', kuota_awal: 3, kuota_tryout: 7, password: 'tidak-dipakai' }).ok);
+  assert.deepEqual(masuk(w, 'budi@mail.com', 'sandi-budi').data.profil, { nama: 'Budi S', email: 'budi@mail.com', no_wa: '081111111111', kuota_tryout: 7, paket_aktif: '' });
+  assert.equal(kode(simpanMember(w, { user_id: 'X', nama: 'Budi', email: 'x@m.id' })), 'MEMBER');
+  assert.equal(daftar().length, 2);
+});
+test('member: kuota yang berubah selagi formulir terbuka tidak tertimpa', () => {
+  const w = siap(), m = { user_id: w.userId, nama: 'Sari', email: 'sari@mail.com', no_wa: '' };
+  manual(w); // kuota jadi 5 setelah formulir dibuka dengan kuota 0
+  assert.equal(kode(simpanMember(w, { ...m, kuota_awal: 0, kuota_tryout: 2 })), 'KUOTA'); assert.equal(kuota(w), 5);
+  assert.ok(simpanMember(w, { ...m, nama: 'Sari B' }).ok); assert.equal(kuota(w), 5); // tanpa kuota = tidak disentuh
+});
+test('member: setel ulang password membuka blokir login, password lama tidak berlaku', () => {
+  const w = siap(), setel = x => w.admin('adminSandiMember', { user_id: w.userId, password: 'sandi-baru-1', ...x });
+  for (let i = 0; i < 5; i++) masuk(w, 'sari@mail.com', 'salah');
+  assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'BLOKIR');
+  assert.equal(kode(setel({ password: 'pendek' })), 'INPUT'); assert.equal(kode(setel({ user_id: 'X' })), 'MEMBER');
+  assert.doesNotMatch(JSON.stringify(setel()), /sandi|v1\$/);
+  assert.ok(masuk(w, 'sari@mail.com', 'sandi-baru-1').ok); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'LOGIN');
+  assert.doesNotMatch(JSON.stringify(w.sheets.Users.d), /sandi-baru-1/);
+});
+test('member: hapus ditolak saat ujian berjalan, transaksi dan nilai tetap ada', () => {
+  const w = siap(), hapus = () => w.admin('adminHapusMember', { user_id: w.userId });
+  manual(w); kerjakan(w); const { access_token } = mulai(w).data;
+  assert.equal(kode(hapus()), 'MEMBER');
+  w.post({ action: 'selesaiUjian', access_token, jawaban: {} });
+  assert.ok(hapus().ok); assert.equal(kode(hapus()), 'MEMBER');
+  assert.equal(kode(w.member('profil')), 'LOGIN'); assert.equal(w.admin('adminMember').data.length, 0);
+  assert.equal(trx(w).length, 1); assert.equal(hasil(w).length, 2);
+});
+test('pesanan QRIS milik member yang sudah dihapus memberi pesan yang jelas', () => {
+  const w = siap(); w.admin('adminSimpanBayar', { metode: 'qris', gambar: 'data:image/png;base64,iVBORw0=' });
+  const t = w.member('checkoutMember', { package_id: 'MEMBER-1X' }).data; w.admin('adminHapusMember', { user_id: w.userId });
+  assert.equal(kode(w.admin('adminPutuskanQris', { order_id: t.order_id, setuju: true })), 'TRANSAKSI'); assert.equal(w.baris('Transactions')[0].status, 'pending');
+});
+
+// ---------- pencarian dan izin ----------
+test('pencarian di server menjangkau data yang tidak muat di daftar terbaru', () => {
+  const w = siap(), isi = Array.from({ length: 1005 }, (_, i) => ({ order_id: 'T' + i, tipe: 'member', nama: i ? 'Orang ' + i : 'Si Pertama', package_id: 'MEMBER-1X', amount: 1, status: 'paid' }));
+  w.ctx.tabel_('Transactions').tambah(isi);
+  w.ctx.tabel_('Results').tambah(isi.map((t, i) => ({ result_id: 'H' + i, order_id: t.order_id, nama: t.nama, package_id: 'UJIAN-01', skor_twk: 1, skor_tiu: 1, skor_tkp: 1, total_skor: 3, status_lulus: 'Tidak Lulus' })));
+  for (const [aksi, batas] of [['adminTransaksi', 500], ['adminHasil', 1000]]) {
+    const semua = w.admin(aksi).data; assert.equal(semua.length, batas); assert.ok(!semua.some(x => x.nama === 'Si Pertama'));
+    assert.deepEqual(w.admin(aksi, { cari: ' PERTAMA  si' }).data.map(x => x.nama), ['Si Pertama']);
+  }
+  assert.equal(w.admin('adminMember', { cari: 'sari 0812' }).data.length, 1); assert.equal(w.admin('adminMember', { cari: 'v1$' }).data.length, 0);
+});
+test('semua aksi kelola data ditolak tanpa token admin dan tidak mengubah apa pun', () => {
+  const w = siap(); manual(w); kerjakan(w); aturPaket(w, 'KUIS-01', { status: 'nonaktif' });
+  const [t] = trx(w), [h] = hasil(w), q = w.admin('adminSoal', { package_id: 'KUIS-01' }).data[0], awal = JSON.stringify(w.sheets);
+  const isi = { user_id: w.userId, package_id: 'KUIS-01', order_id: t.order_id, result_id: h.result_id, question_ids: [q.question_id], nama: 'X', email: 'x@m.id', password: 'password2', amount: 1, ref: 'form-0009', skor_twk: 1, skor_tiu: 1, skor_tkp: 1, member: { user_id: w.userId, nama: 'X', email: 'x@m.id' } };
+  for (const a of ['adminPaket', 'adminHapusPaket', 'adminHapusSoal', 'adminPesananManual', 'adminUbahTransaksi', 'adminHapusTransaksi', 'adminUbahHasil', 'adminHapusHasil', 'adminHitungUlang', 'adminMember', 'adminSimpanMember', 'adminSandiMember', 'adminHapusMember']) {
+    assert.equal(kode(w.post({ action: a, ...isi })), 'LOGIN', a); assert.equal(kode(w.member(a, isi)), 'LOGIN', a);
+  }
+  assert.equal(JSON.stringify(w.sheets), awal);
+});
+
+// ---------- temuan tinjauan ----------
+test('mengubah KKM paket membekukan KKM lama di hasil yang belum mencatatnya, jadi status dan KKM tetap cocok', () => {
+  const w = siap(); kerjakan(w);
+  const d = w.sheets.Results.d, kolom = d[0].indexOf('kkm_twk'); d[1].splice(kolom, 4, '', '', '', '');
+  aturPaket(w, 'UJIAN-01', { passing_twk: 5, passing_tiu: 5, passing_tkp: 3 });
+  const [r] = w.member('riwayat').data; assert.deepEqual([kkm(r), r.status_lulus], [[65, 80, 166], 'Tidak Lulus']);
+  assert.deepEqual(kkm(kerjakan(w)), [5, 5, 3]);
+});
+test('mengganti nama saja tidak menandai nilai sebagai diubah, jadi tetap ikut dihitung ulang', () => {
+  const w = siap(), h = kerjakan(w);
+  assert.ok(w.admin('adminUbahHasil', { result_id: h.result_id, nama: 'Sari Baru', skor_twk: 5, skor_tiu: 5, skor_tkp: 4 }).ok);
+  assert.deepEqual([hasil(w)[0].nama, hasil(w)[0].diubah], ['Sari Baru', '']);
+  assert.equal(w.admin('adminHitungUlang', { package_id: 'UJIAN-01' }).data.dihitung, 1);
+});
+test('token member yang akunnya dihapus tidak bisa lagi membuka riwayat dan pembahasan', () => {
+  const w = siap(), h = kerjakan(w); w.admin('adminHapusMember', { user_id: w.userId });
+  assert.equal(kode(w.member('riwayat')), 'LOGIN'); assert.equal(kode(w.member('pembahasan', { result_id: h.result_id })), 'LOGIN');
+});
+test('promo untuk paket yang sudah dihapus masih bisa dinonaktifkan', () => {
+  const w = siap(), simpan = x => w.admin('adminSimpanPromo', { promo: { kode: 'HEMAT', jenis: 'persen', besar: 10, package_id: 'MEMBER-1X', maks_pakai: 0, status: 'aktif', ...x } });
+  assert.ok(simpan().ok); aturPaket(w, 'MEMBER-1X', { status: 'nonaktif' }); w.admin('adminHapusPaket', { package_id: 'MEMBER-1X' });
+  assert.ok(simpan({ status: 'nonaktif' }).ok); assert.equal(w.admin('adminPromo').data[0].status, 'nonaktif');
+  assert.equal(kode(simpan({ kode: 'LAIN' })), 'INPUT');
+});
