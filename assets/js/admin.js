@@ -53,7 +53,7 @@ function keluar(pesan) {
 function tampil(masuk) {
   $('formMasuk').hidden = masuk;
   $('panel').hidden = $('btnKeluar').hidden = !masuk;
-  if (masuk) MUAT.paket();
+  if (masuk) MUAT.paket().then(MUAT.transaksi); // jumlah yang menunggu persetujuan langsung terlihat di tab
 }
 
 // ---------- tab ----------
@@ -72,6 +72,12 @@ const BELUM_ADA_KUIS = 'Buat kuis gratis atau ujian khusus member dulu di tab Pa
 const namaPaket = id => (paket.find(p => p.package_id === id) || {}).nama_paket || id;
 
 const MUAT = {
+  bayar: () => isi('isiBayar', async () => {
+    const r = await admin('adminBayar');
+    $(r.metode === 'qris' ? 'byQris' : 'byMidtrans').checked = true;
+    gambarBayar = '';
+    return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.');
+  }),
   qris: () => isi('isiQris', async () => {
     const { gambar } = await API.panggil('qris');
     $('formQris').querySelector('[type=submit]').textContent = gambar ? 'Ganti QRIS' : 'Simpan QRIS';
@@ -113,17 +119,30 @@ const MUAT = {
     ]), 'Kuis ini belum punya soal. Pakai Import soal untuk memasukkan banyak sekaligus.');
   }),
   import: () => pratinjau(),
-  transaksi: () => isi('isiTransaksi', async () => tabel(['Waktu', 'Pembeli', 'Paket', 'Jumlah', 'Status', ''], (await admin('adminTransaksi')).map(t => [
-    tanggal(t.created_at), el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email)), namaPaket(t.package_id), t.kode_promo ? el('span', {}, rupiah(t.amount), el('br'), el('small', {}, `Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)) : rupiah(t.amount),
-    el('td', { class: t.status === 'paid' ? 'lulus' : '' }, { paid: 'Lunas', pending: 'Menunggu', expire: 'Kedaluwarsa' }[t.status] || t.status),
-    t.status !== 'paid' ? tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token ? tautan('Salin link ujian', e => salinLink(t, e.currentTarget)) : ''
-  ]), 'Belum ada transaksi.')),
+  transaksi: () => isi('isiTransaksi', async () => {
+    const daftar = await admin('adminTransaksi'), menunggu = daftar.filter(perluDisetujui);
+    document.querySelector('[data-muat=transaksi]').textContent = 'Transaksi' + (menunggu.length ? ` (${menunggu.length})` : '');
+    $('isiMenunggu').hidden = !menunggu.length;
+    $('isiMenunggu').replaceChildren(el('h2', { class: 'h4' }, 'Menunggu persetujuan kamu'),
+      el('p', {}, 'Cari nominal yang sama persis di riwayat aplikasi QRIS kamu. Jangan menyetujui hanya dari tangkapan layar pembeli.'),
+      tabel(['Dikonfirmasi', 'Pembeli', 'Paket', 'Nominal', ''], menunggu.reverse().map(t => [
+        tanggal(t.dikonfirmasi), pembeli(t), namaPaket(t.package_id), el('strong', { class: 'nominal' }, rupiah(t.amount)),
+        el('div', { class: 'd-flex gap-2' }, el('button', { type: 'button', class: 'btn btn-utama', onclick: () => putuskan(t, true) }, 'Setujui'), el('button', { type: 'button', class: 'btn btn-garis', onclick: () => putuskan(t, false) }, 'Tolak'))
+      ])), el('h2', { class: 'h4 mt-5' }, 'Semua transaksi'));
+    return tabel(['Waktu', 'Pembeli', 'Paket', 'Jumlah', 'Status', ''], daftar.map(t => [
+      tanggal(t.created_at), pembeli(t), namaPaket(t.package_id),
+      t.kode_promo || t.metode === 'qris' ? el('span', {}, rupiah(t.amount), t.metode === 'qris' && el('small', { class: 'd-block' }, 'QRIS, disetujui manual'), t.kode_promo && el('small', { class: 'd-block' }, `Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)) : rupiah(t.amount),
+      el('td', { class: t.status === 'paid' ? 'lulus' : '' }, perluDisetujui(t) ? 'Menunggu persetujuan' : { paid: 'Lunas', pending: t.metode === 'qris' ? 'Belum dikonfirmasi' : 'Menunggu', expire: 'Kedaluwarsa', ditolak: 'Ditolak' }[t.status] || t.status),
+      t.metode === 'qris' ? (t.status !== 'paid' && !perluDisetujui(t) ? tautan('Setujui', () => putuskan(t, true)) : '')
+        : t.status !== 'paid' ? tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token ? tautan('Salin link ujian', e => salinLink(t, e.currentTarget)) : ''
+    ]), 'Belum ada transaksi.');
+  }),
   hasil: () => isi('isiHasil', async () => tabel(['Selesai', 'Nama', 'Kuis', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil'], (await admin('adminHasil')).map(r => [
     tanggal(r.waktu_selesai), r.nama, r.nama_paket, r.skor_twk, r.skor_tiu, r.skor_tkp, r.total_skor,
     el('td', { class: r.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, r.status_lulus)
   ]), 'Belum ada peserta yang menyelesaikan ujian.'))
 };
-document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); }));
+document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') MUAT.bayar(); }));
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
 
 // ---------- paket ----------
@@ -137,7 +156,7 @@ function aturJenis() {
   $('pHarga').readOnly = !dijual;
   $('pHarga').classList.toggle('bg-body-secondary', !dijual);
   $('pHarga').value = dijual ? hargaLama || '' : 0;
-  $('ketHarga').textContent = dijual ? 'Dibayar lewat Midtrans.'
+  $('ketHarga').textContent = dijual ? 'Dibayar lewat Midtrans atau QRIS, sesuai pilihan di tab Pembayaran.'
     : hargaLama ? `Harga lama ${rupiah(hargaLama)} menjadi 0 setelah disimpan.`
     : $('pTipe').value === 'guest' ? 'Selalu 0. Peserta bisa bayar seikhlasnya lewat QRIS.' : 'Selalu 0. Dibuka dengan 1 kuota member.';
 }
@@ -288,9 +307,11 @@ $('modalSoal').addEventListener('paste', e => {
   pakaiGambar(berkas);
 });
 
-/** Dialog hapus dipakai bersama. aksi() dijalankan setelah admin menekan tombol hapus. */
+/** Dialog konfirmasi dipakai bersama. aksi() dijalankan setelah admin menekan tombolnya. aman: bukan tindakan menghapus, jadi tombolnya biru. */
 let aksiHapus = null;
-function tanyaHapus(judul, isi, catatan, tombol, aksi) {
+function tanyaHapus(judul, isi, catatan, tombol, aksi, aman = false) {
+  $('btnHapus').classList.toggle('btn-danger', !aman);
+  $('btnHapus').classList.toggle('btn-utama', aman);
   $('judulHapus').textContent = judul;
   $('isiHapus').textContent = isi;
   $('catatanHapus').textContent = catatan;
@@ -299,7 +320,7 @@ function tanyaHapus(judul, isi, catatan, tombol, aksi) {
   pesanSalah($('modalHapus'), '');
   modal('modalHapus').show();
 }
-$('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Menghapus...', async () => {
+$('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Memproses...', async () => {
   await aksiHapus();
   modal('modalHapus').hide();
 });
@@ -453,7 +474,51 @@ $('formQris').onsubmit = e => {
   });
 };
 
+// ---------- cara bayar paket member ----------
+let gambarBayar = ''; // data URL yang dipilih tetapi belum disimpan
+$('ketMidtrans').textContent = /sandbox/.test(window.KONFIG.SNAP_JS) ? 'Midtrans masih mode Sandbox, jadi pembayarannya hanya simulasi dan tidak ada uang yang masuk.' : 'Status lunas dikirim langsung oleh Midtrans.';
+const pratinjauBayar = (gambar, ket) => gambar ? el('div', { class: 'mt-3' }, el('p', { class: 'mb-2' }, ket), el('img', { class: 'gambar-qris', src: gambar, alt: 'QRIS untuk paket member' }))
+  : el('p', { class: 'kosong' }, 'Belum ada QRIS untuk paket member.');
+async function pilihGambarBayar(ambil) {
+  const f = $('formBayar');
+  pesanSalah(f, '');
+  try {
+    gambarBayar = await ambil();
+    $('byQris').checked = true;
+    $('isiBayar').replaceChildren(pratinjauBayar(gambarBayar, 'Belum tersimpan. Pastikan QR-nya terbaca, lalu tekan Simpan pembayaran.'));
+  } catch (e) { pesanSalah(f, e.message); }
+}
+$('byBerkas').onchange = e => { const berkas = e.target.files[0]; if (berkas) pilihGambarBayar(() => siapkanQris(berkas)); };
+$('btnQrisSama').onclick = () => pilihGambarBayar(async () => {
+  const { gambar } = await API.panggil('qris');
+  if (!gambar.startsWith('data:')) throw new Error('QRIS bayar ikhlas belum pernah diunggah lewat panel ini. Pilih berkas gambarnya.');
+  $('byBerkas').value = '';
+  return gambar;
+});
+$('formBayar').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget, metode = f.elements.metode.value;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    await admin('adminSimpanBayar', { metode, ...(gambarBayar && { gambar: gambarBayar }) });
+    $('byBerkas').value = '';
+    kabar(metode === 'qris' ? 'Tersimpan. Paket member sekarang dibayar lewat QRIS kamu.' : 'Tersimpan. Paket member sekarang dibayar lewat Midtrans.');
+    await MUAT.bayar();
+  });
+};
+
 // ---------- transaksi ----------
+const perluDisetujui = t => t.metode === 'qris' && t.status === 'pending' && Boolean(t.dikonfirmasi);
+const pembeli = t => el('span', {}, t.nama, el('br'), el('small', {}, t.no_wa || t.email));
+function putuskan(t, setuju) {
+  const isi = `${t.nama} - ${namaPaket(t.package_id)}\nNominal ${rupiah(t.amount)}`;
+  const jalan = async () => {
+    await admin('adminPutuskanQris', { order_id: t.order_id, setuju });
+    kabar(setuju ? `Pembayaran ${t.nama} disetujui dan kuotanya sudah ditambahkan.` : `Pembayaran ${t.nama} ditolak.`);
+    MUAT.transaksi();
+  };
+  if (setuju) tanyaHapus('Uangnya sudah masuk?', isi, 'Kuota langsung ditambahkan dan persetujuan ini tidak bisa dibatalkan.', 'Ya, setujui', jalan, true);
+  else tanyaHapus('Tolak pembayaran ini?', isi, 'Pembeli akan diberi tahu bahwa pembayarannya belum ditemukan, dan bisa mengirim konfirmasi ulang.', 'Tolak pembayaran', jalan);
+}
 async function sinkron(t) {
   kabar('Mengecek ' + t.order_id + ' ke Midtrans...');
   try {

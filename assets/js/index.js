@@ -282,7 +282,8 @@ function beliMember(p, tombol) {
     .finally(() => { if (tombol) { tombol.disabled = false; tombol.textContent = semula; } });
 }
 function catatPesanan(trx, p) {
-  Simpan.tulis('pesanan', { order_id: trx.order_id, snap_token: trx.snap_token, nama_paket: p.nama_paket });
+  Simpan.tulis('pesanan', { order_id: trx.order_id, snap_token: trx.snap_token, nama_paket: p.nama_paket,
+    ...(trx.metode === 'qris' && { metode: 'qris', harga: trx.harga, amount: trx.amount, dikonfirmasi: trx.dikonfirmasi }) });
 }
 
 let snapSiap;
@@ -298,6 +299,7 @@ async function bayar() {
   const o = Simpan.baca('pesanan');
   if (!o) return;
   tampilPesanan();
+  if (o.metode === 'qris') return bukaQris();
   try {
     await muatSnap();
   } catch (e) {
@@ -306,6 +308,59 @@ async function bayar() {
   // Hasil dari browser tidak dipercaya. Status lunas selalu ditanyakan ke server.
   window.snap.pay(o.snap_token, { onSuccess: () => pantau(true), onPending: () => pantau(), onError: () => pantau(), onClose: () => pantau() });
 }
+
+// ---------- bayar lewat QRIS, disetujui admin ----------
+let gambarQris; // disimpan selama halaman terbuka supaya tidak diunduh berulang
+async function bukaQris() {
+  const o = Simpan.baca('pesanan');
+  if (!o) return;
+  if (!profil) return bukaAkun(false, bukaQris);
+  const selisih = o.amount - o.harga;
+  $('judulQris').textContent = o.nama_paket;
+  $('qrisNominal').textContent = rupiah(o.amount);
+  $('qrisRincian').textContent = `Harga ${rupiah(o.harga)}, ${selisih > 0 ? 'ditambah' : 'dikurangi'} kode unik ${rupiah(Math.abs(selisih))} sebagai penanda pembayaran Anda.`;
+  $('btnSalinNominal').textContent = 'Salin nominal';
+  $('btnSudahBayar').hidden = Boolean(o.dikonfirmasi);
+  pesanSalah($('modalQris'), '');
+  modal('modalQris').show();
+  if (gambarQris) return;
+  const w = $('qrisGambar');
+  w.replaceChildren(el('p', { class: 'kosong' }, 'Memuat QRIS...'));
+  try {
+    gambarQris = (await API.panggil('qrisPaket', denganToken())).gambar;
+    if (!gambarQris) throw new Error('QRIS belum tersedia. Silakan coba lagi nanti.');
+    w.replaceChildren(el('img', { class: 'gambar-qris', src: gambarQris, alt: 'Kode QRIS untuk membayar paket' }),
+      el('a', { class: 'btn btn-garis', href: gambarQris, download: 'qris-tryout-cpns.jpg' }, 'Unduh QRIS'));
+  } catch (e) {
+    if (e.kode === 'LOGIN') { modal('modalQris').hide(); keluar(); return bukaAkun(false, bukaQris); }
+    w.replaceChildren(el('p', { class: 'salah mt-0' }, e.message), el('button', { type: 'button', class: 'btn btn-garis', onclick: bukaQris }, 'Muat ulang QRIS'));
+  }
+}
+$('btnSalinNominal').onclick = async e => {
+  const t = e.currentTarget, o = Simpan.baca('pesanan');
+  try { await navigator.clipboard.writeText(String(o.amount)); t.textContent = 'Tersalin'; } catch { t.textContent = 'Salin manual'; }
+};
+$('btnSudahBayar').onclick = e => jalankan($('modalQris'), e.currentTarget, 'Mengirim...', async () => {
+  await konfirmasiQris();
+  modal('modalQris').hide();
+});
+async function konfirmasiQris() {
+  const o = Simpan.baca('pesanan');
+  await API.panggil('konfirmasiQris', denganToken({ order_id: o.order_id }));
+  Simpan.tulis('pesanan', { ...o, dikonfirmasi: true });
+  tampilPesanan();
+  pantau();
+}
+/** Dipakai dari bilah atas, tempat pesan salah tidak punya wadah sendiri. */
+function konfirmasiUlang() {
+  if (!profil) return bukaAkun(false, konfirmasiUlang);
+  bilah('Mengirim konfirmasi...');
+  konfirmasiQris().catch(e => {
+    if (e.kode === 'LOGIN') { keluar(); bukaAkun(false, konfirmasiUlang); }
+    bilah(e.message, ['Coba lagi', konfirmasiUlang]);
+  });
+}
+
 function bilah(teks, ...tombol) {
   $('bilah').hidden = !teks;
   $('bilah').replaceChildren(el('div', { class: 'container d-flex flex-wrap align-items-center gap-2 gap-md-3' }, el('span', { class: 'me-auto' }, teks || ''),
@@ -313,7 +368,10 @@ function bilah(teks, ...tombol) {
 }
 function tampilPesanan(teks) {
   const o = Simpan.baca('pesanan');
-  if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', batalkan]);
+  if (o?.metode === 'qris') {
+    if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa admin. Kuota bertambah setelah disetujui.`, ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
+    else bilah(teks || `Pesanan ${o.nama_paket} sebesar ${rupiah(o.amount)} menunggu pembayaran.`, ['Lihat QRIS', bukaQris], ['Batalkan', batalkan]);
+  } else if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', batalkan]);
 }
 function batalkan() {
   putaran++;
@@ -325,13 +383,15 @@ function tampilSiap() {
   if (s) bilah(`${s.nama_paket} ${s.ikhlas ? '' : 'sudah dibayar dan '}siap dikerjakan.`, ['Buka ujian', () => bukaUjian(s.access_token)]);
   else bilah('');
 }
-/** Menanyakan status ke server berkala, sampai ada kepastian atau 2 menit lewat. */
+/** Menanyakan status ke server berkala, sampai ada kepastian atau 2 menit lewat. QRIS menunggu admin, jadi lebih jarang tetapi lebih lama. */
 async function pantau(langsung) {
   const nomor = ++putaran;
   if (langsung) tampilPesanan('Memeriksa pembayaran...');
-  for (let i = 0; i < 24; i++) {
+  const qris = Simpan.baca('pesanan')?.metode === 'qris';
+  for (let i = 0; i < (qris ? 120 : 24); i++) {
     const o = Simpan.baca('pesanan');
     if (!o || nomor !== putaran) return;
+    if (qris && i && document.hidden) { await new Promise(ok => setTimeout(ok, 30000)); continue; }
     let r;
     try {
       r = await API.panggil('cekPembayaran', { order_id: o.order_id, snap_token: o.snap_token });
@@ -349,12 +409,18 @@ async function pantau(langsung) {
       bilah(`Pembayaran ${o.nama_paket} berhasil. Terima kasih, kuota Anda sudah ditambahkan.`, ['Tutup', () => bilah('')]);
       return segarkanProfil();
     }
+    if (qris && r && (r.status === 'ditolak' || r.status === 'expire')) {
+      return bilah(r.status === 'ditolak'
+        ? `Admin belum menemukan pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)}. Jika Anda sudah membayar, silakan kirim konfirmasi ulang.`
+        : `Pesanan ${o.nama_paket} sudah lewat 24 jam. Jika Anda sudah membayar ${rupiah(o.amount)}, silakan kirim konfirmasi.`,
+      ['Saya sudah bayar', konfirmasiUlang], ['Batalkan', batalkan]);
+    }
     if (r && r.status === 'expire') {
       Simpan.hapus('pesanan');
       return bilah(`Pembayaran ${o.nama_paket} sudah kedaluwarsa. Silakan pesan kembali.`, ['Tutup', () => bilah('')]);
     }
     if (i === 0) tampilPesanan();
-    await new Promise(ok => setTimeout(ok, 5000));
+    await new Promise(ok => setTimeout(ok, qris ? 30000 : 5000));
   }
 }
 

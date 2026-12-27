@@ -277,7 +277,7 @@ test('promo: database lama tanpa tab Promos dan kolom baru tetap jalan, setup me
   assert.ok(beli(w).ok);
   assert.equal(kode(beli(w, { kode_promo: 'HEMAT10' })), 'PROMO');
   w.ctx.setupDatabase();
-  assert.equal(t[0].slice(-2).join(), 'kode_promo,potongan'); assert.ok(w.sheets.Promos);
+  assert.equal(t[0].slice(12).join(), 'kode_promo,potongan,metode,dikonfirmasi'); assert.ok(w.sheets.Promos);
 });
 
 // ---------- bersihkan data tamu ----------
@@ -384,4 +384,84 @@ test('daftarPaket publik dan setup ulang tidak menimpa data', () => {
   const w = siap(); w.ctx.setupDatabase();
   assert.deepEqual(w.get({ action: 'daftarPaket' }).data.map(p => [p.package_id, p.tipe, p.harga, p.jumlah_soal]), 
     [['KUIS-01', 'guest', 0, 3], ['UJIAN-01', 'ujian', 0, 3], ['MEMBER-1X', 'member', 15000, 0], ['MEMBER-5X', 'member', 60000, 0], ['MEMBER-10X', 'member', 100000, 0]]);
+});
+
+// ---------- bayar paket lewat QRIS pemilik ----------
+const QR = 'data:image/png;base64,iVBORw0=', QR2 = 'data:image/jpeg;base64,' + 'Ab+/'.repeat(30000);
+const aturBayar = (w, x = {}) => w.post({ action: 'adminSimpanBayar', token: adminBaru(w), metode: 'qris', gambar: QR, ...x });
+const putuskan = (w, order_id, setuju = true) => w.post({ action: 'adminPutuskanQris', token: adminBaru(w), order_id, setuju });
+const konfirmasi = (w, order_id, token = w.member) => w.post({ action: 'konfirmasiQris', token, order_id });
+const cekBayar = (w, t) => w.post({ action: 'cekPembayaran', order_id: t.order_id, snap_token: t.snap_token });
+const kuota = w => w.post({ action: 'profil', token: w.member }).data.kuota_tryout;
+const orangLain = (w, email = 'l@m.id') => w.post({ action: 'registrasi', nama: 'Lain', email, password: 'password1' }).data.token;
+
+test('QRIS paket: bawaan tetap Midtrans, admin saja yang bisa mengganti, gambar wajib, QRIS ikhlas tidak ikut berubah', () => {
+  const w = siap(), ikhlas = w.post({ action: 'qris' }).data, bayar = () => w.post({ action: 'adminBayar', token: w.admin }).data;
+  assert.deepEqual(bayar(), { metode: 'midtrans', gambar: '' });
+  assert.equal(kode(aturBayar(w, { gambar: undefined })), 'INPUT'); // belum ada gambar
+  assert.equal(kode(aturBayar(w, { gambar: 'https://x.id/a.png' })), 'INPUT');
+  assert.equal(kode(aturBayar(w, { metode: 'tunai' })), 'INPUT');
+  assert.equal(bayar().metode, 'midtrans');
+  assert.ok(!beli(w).data.metode); assert.equal(w.fetches.length, 1);
+  for (const action of ['adminBayar', 'adminSimpanBayar', 'adminPutuskanQris']) assert.equal(kode(w.post({ action, token: w.member, metode: 'qris', gambar: QR })), 'LOGIN');
+  assert.ok(aturBayar(w, { gambar: QR2 }).ok); assert.deepEqual(bayar(), { metode: 'qris', gambar: QR2 });
+  assert.deepEqual(w.post({ action: 'qris' }).data, ikhlas);
+  assert.ok(w.post({ action: 'adminSimpanQris', token: w.admin, gambar: QR }).ok);
+  assert.ok(w.post({ action: 'adminHapusQris', token: w.admin }).ok);
+  assert.equal(bayar().gambar, QR2); // menghapus QRIS ikhlas tidak menghapus QRIS paket
+  assert.equal(kode(w.post({ action: 'qrisPaket' })), 'LOGIN'); assert.equal(w.post({ action: 'qrisPaket', token: w.member }).data.gambar, QR2);
+  assert.ok(aturBayar(w, { metode: 'midtrans', gambar: undefined }).ok); assert.ok(!beli(w).data.metode);
+});
+test('QRIS paket: kuota hanya bertambah setelah admin setuju, dan hanya sekali', () => {
+  const w = siap(); aturBayar(w);
+  const t = beli(w, { package_id: 'MEMBER-5X', amount: 1, harga: 1 }).data;
+  assert.equal(t.metode, 'qris'); assert.equal(t.harga, 60000); assert.ok(t.amount > 60000 && t.amount <= 60499); assert.equal(w.fetches.length, 0);
+  assert.equal(cekBayar(w, t).data.status, 'pending');
+  assert.equal(kode(w.post({ action: 'cekPembayaran', order_id: t.order_id, snap_token: 'tebak' })), 'TRANSAKSI');
+  assert.equal(kode(konfirmasi(w, t.order_id, orangLain(w))), 'TRANSAKSI');
+  assert.deepEqual(konfirmasi(w, t.order_id).data, { status: 'pending' });
+  assert.deepEqual([cekBayar(w, t).data.status, cekBayar(w, t).data.dikonfirmasi, kuota(w)], ['pending', true, 0]);
+  w.post(notif(t.order_id, t.amount)); assert.equal(kuota(w), 0); // webhook tidak bisa melunasi pesanan QRIS
+  assert.equal(kode(w.post({ action: 'adminSinkronTransaksi', token: w.admin, order_id: t.order_id })), 'TRANSAKSI');
+  assert.equal(kode(putuskan(w, t.order_id, 'ya')), 'INPUT'); assert.equal(kuota(w), 0);
+  assert.equal(putuskan(w, t.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
+  assert.equal(kode(putuskan(w, t.order_id)), 'TRANSAKSI'); assert.equal(kode(putuskan(w, t.order_id, false)), 'TRANSAKSI');
+  assert.equal(konfirmasi(w, t.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
+  assert.equal(cekBayar(w, t).data.status, 'paid');
+});
+test('QRIS paket: pesanan Midtrans dan kuis tamu tidak bisa disetujui manual', () => {
+  const w = siap(), m = beli(w).data; tamu(w); aturBayar(w);
+  assert.equal(kode(putuskan(w, m.order_id)), 'TRANSAKSI'); assert.equal(kode(konfirmasi(w, m.order_id)), 'TRANSAKSI');
+  assert.equal(kode(putuskan(w, w.baris('Transactions')[1].order_id)), 'TRANSAKSI'); assert.equal(kode(putuskan(w, undefined)), 'TRANSAKSI');
+  w.post(notif(m.order_id, 15000)); assert.equal(kuota(w), 1); // pesanan Midtrans lama tetap bisa lunas
+});
+test('QRIS paket: nominal selalu berbeda, beli ulang memakai pesanan yang sama, dan paket 100 ribu tidak lewat batas bebas biaya', () => {
+  const w = siap(); aturBayar(w); w.member = member(w);
+  const a = beli(w).data, b = beli(w).data; assert.deepEqual([b.order_id, b.amount], [a.order_id, a.amount]);
+  const s = beli(w, { package_id: 'MEMBER-10X' }).data; assert.ok(s.amount < 100000 && s.amount >= 99501, s.amount);
+  const nominal = new Set([a.amount]);
+  for (let i = 0; i < 40; i++) nominal.add(beli(w, { token: orangLain(w, `u${i}@m.id`) }).data.amount);
+  assert.equal(nominal.size, 41);
+  w.ctx.KONFIG.KODE_UNIK_MAKS = 1; assert.equal(beli(w, { package_id: 'MEMBER-5X' }).data.amount, 60001);
+  assert.equal(kode(beli(w, { token: orangLain(w), package_id: 'MEMBER-5X' })), 'SIBUK');
+});
+test('QRIS paket: ditolak dan kedaluwarsa bisa dikonfirmasi ulang, yang sudah dikonfirmasi tidak kedaluwarsa', () => {
+  const w = siap(); aturBayar(w);
+  const t = beli(w).data; konfirmasi(w, t.order_id);
+  assert.equal(putuskan(w, t.order_id, false).data.status, 'ditolak'); assert.equal(cekBayar(w, t).data.status, 'ditolak'); assert.equal(kuota(w), 0);
+  assert.equal(konfirmasi(w, t.order_id).data.status, 'pending');
+  const lima = beli(w, { package_id: 'MEMBER-5X' }).data;
+  w.geser = 25 * 3600e3;
+  assert.equal(cekBayar(w, t).data.status, 'pending'); assert.equal(cekBayar(w, lima).data.status, 'expire');
+  assert.equal(konfirmasi(w, lima.order_id).data.status, 'pending');
+  assert.equal(putuskan(w, lima.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
+});
+test('QRIS paket: promo dipotong sebelum kode unik dan tetap sekali per akun', () => {
+  const w = siap(); aturBayar(w); assert.ok(promo(w, { maks_pakai: 1 }).ok);
+  const t = beli(w, { kode_promo: 'HEMAT10' }).data;
+  assert.equal(t.harga, 13500); assert.ok(t.amount > 13500 && t.amount <= 13999);
+  const trx = w.baris('Transactions')[0]; assert.deepEqual([trx.kode_promo, trx.potongan, trx.metode], ['HEMAT10', 1500, 'qris']);
+  konfirmasi(w, t.order_id); w.geser = 2 * 86400e3;
+  assert.equal(kode(beli(w, { token: orangLain(w), kode_promo: 'HEMAT10' })), 'PROMO'); // jatah dipegang pesanan yang menunggu admin
+  putuskan(w, t.order_id); assert.equal(kode(beli(w, { kode_promo: 'HEMAT10' })), 'PROMO');
 });

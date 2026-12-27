@@ -30,17 +30,20 @@ var KONFIG = {
   MAKS_QRIS: 700000,           // panjang data URL, kira-kira gambar 500 KB
   MAKS_GAGAL_PROMO: 10,        // tebakan kode promo yang salah per akun, per 15 menit
   MIN_BAYAR: 1000,             // sisa bayar setelah promo; Midtrans menolak nominal 0
-  MAKS_GAMBAR: 1400000         // panjang data URL gambar soal, kira-kira berkas 1 MB
+  MAKS_GAMBAR: 1400000,        // panjang data URL gambar soal, kira-kira berkas 1 MB
+  KODE_UNIK_MAKS: 499,         // selisih rupiah yang membedakan satu pembayaran QRIS dari yang lain
+  QRIS_BEBAS_BIAYA: 100000     // QRIS sampai nominal ini bebas MDR (Bank Indonesia, sejak 1 Oktober 2026)
 };
 
 var SKEMA = {
   Users: ['user_id', 'nama', 'email', 'no_wa', 'password_hash', 'kuota_tryout', 'paket_aktif', 'created_at'],
   Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status'],
   Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan'],
-  Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at', 'kode_promo', 'potongan'],
+  Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at', 'kode_promo', 'potongan', 'metode', 'dikonfirmasi'],
   Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai'],
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
   Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
+  // metode_bayar qris/midtrans untuk paket member. qris dan qris_paket menyimpan jumlah pecahan gambarnya.
   Settings: ['kunci', 'nilai'],
   // jenis persen/rupiah. package_id kosong = semua paket kuota. maks_pakai 0 = tanpa batas. berlaku_sampai yyyy-MM-dd atau kosong.
   Promos: ['kode', 'jenis', 'besar', 'package_id', 'maks_pakai', 'berlaku_sampai', 'status', 'created_at']
@@ -127,6 +130,8 @@ var AKSI_PUBLIK = {
 var AKSI_MEMBER = {
   profil: profil_,
   checkoutMember: checkoutMember_,
+  qrisPaket: function () { return { gambar: gambarSetelan_(setelan_(), 'qris_paket') }; },
+  konfirmasiQris: konfirmasiQris_,
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
   pembahasan: pembahasan_,
@@ -151,6 +156,9 @@ var AKSI_ADMIN = {
   },
   adminSimpanQris: adminSimpanQris_,
   adminHapusQris: adminHapusQris_,
+  adminBayar: adminBayar_,
+  adminSimpanBayar: adminSimpanBayar_,
+  adminPutuskanQris: adminPutuskanQris_,
   adminPromo: adminPromo_,
   adminSimpanPromo: adminSimpanPromo_,
   adminHapusPromo: adminHapusPromo_,
@@ -244,18 +252,14 @@ function terapkanStatus_(n) {
     var t = trx.cari('order_id', n.order_id);
     if (!t) return null;
     if (t.status === 'paid') return 'paid';
+    if (t.metode === 'qris') return t.status; // hanya admin yang memutuskan, tidak pernah lewat Midtrans
     if (Number(n.gross_amount) !== Number(t.amount)) {
       console.error('Nominal tidak cocok untuk ' + t.order_id + ': ' + n.gross_amount + ' vs ' + t.amount);
       return t.status;
     }
     if (lunas) {
       if (t.tipe === 'member') {
-        var users = tabel_('Users');
-        var u = users.cari('user_id', t.user_id);
-        var p = tabel_('Packages').cari('package_id', t.package_id);
-        if (!u || !p) throw new Error('User/paket hilang untuk order lunas ' + t.order_id);
-        users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) + angka_(p.jumlah_kuota), paket_aktif: p.nama_paket });
-        trx.ubah(t, { status: 'paid' });
+        lunasiMember_(t);
       } else { // kuis tamu berbayar dari sebelum kuis tamu digratiskan
         trx.ubah(t, { status: 'paid', access_token: acak_(48) });
       }
@@ -267,6 +271,16 @@ function terapkanStatus_(n) {
     }
     return t.status;
   });
+}
+
+/** Harus dipanggil di dalam denganKunci_, dan hanya untuk transaksi yang belum paid. */
+function lunasiMember_(t) {
+  var users = tabel_('Users');
+  var u = users.cari('user_id', t.user_id);
+  var p = tabel_('Packages').cari('package_id', t.package_id);
+  if (!u || !p) throw new Error('User/paket hilang untuk order lunas ' + t.order_id);
+  users.ubah(u, { kuota_tryout: angka_(u.kuota_tryout) + angka_(p.jumlah_kuota), paket_aktif: p.nama_paket });
+  tabel_('Transactions').ubah(t, { status: 'paid' });
 }
 
 function midtrans_(metode, jalur, payload) {
@@ -379,7 +393,84 @@ function checkoutGuest_(b) {
 }
 
 function checkoutMember_(b, userId) {
-  return buatTransaksi_(ambilPaket_(b.package_id, 'member'), ambilUser_(userId), b.kode_promo);
+  var paket = ambilPaket_(b.package_id, 'member'), pembeli = ambilUser_(userId), s = setelan_();
+  return s.metode_bayar === 'qris' ? buatPesananQris_(paket, pembeli, b.kode_promo, s) : buatTransaksi_(paket, pembeli, b.kode_promo);
+}
+
+// ============================================================================
+// BAYAR PAKET LEWAT QRIS PEMILIK
+// QRIS statis tidak memberi kabar ke server. Tiap pesanan punya nominal unik, dan kuota baru
+// bertambah setelah admin mencocokkan uang masuk lalu menyetujuinya (adminPutuskanQris).
+// ============================================================================
+
+function buatPesananQris_(paket, pembeli, kodePromo, setelan) {
+  var harga = angka_(paket.harga);
+  if (harga <= 0 || harga % 1 !== 0) gagal_('HARGA', 'Harga paket belum diatur dengan benar.');
+  if (!angka_(setelan.qris_paket)) gagal_('QRIS', 'Pembayaran belum dibuka. Silakan coba lagi nanti.');
+
+  return denganKunci_(function () {
+    var promo = null, potongan = 0;
+    if (String(kodePromo || '').trim()) {
+      promo = cariPromo_(kodePromo, pembeli.user_id);
+      potongan = potongan_(promo, paket);
+      if (!potongan) gagal_('PROMO', 'Kode promo ini tidak berlaku untuk ' + paket.nama_paket + '.');
+    }
+    var dasar = harga - potongan, kode = promo ? promo.kode : '', trx = tabel_('Transactions');
+    var qris = trx.semua().filter(function (t) { return t.metode === 'qris'; });
+
+    // Menekan "Beli" berulang memakai pesanan yang sama, supaya nominalnya tidak berganti-ganti.
+    var t = qris.filter(function (x) {
+      return x.user_id === pembeli.user_id && x.package_id === paket.package_id && x.kode_promo === kode && x.status === 'pending' &&
+        Math.abs(angka_(x.amount) - dasar) <= KONFIG.KODE_UNIK_MAKS && (x.dikonfirmasi || masihBaru_(x, 1));
+    })[0];
+    if (!t) {
+      t = {
+        order_id: nomorOrder_(), tipe: paket.tipe, user_id: pembeli.user_id, nama: pembeli.nama, email: pembeli.email,
+        no_wa: pembeli.no_wa, package_id: paket.package_id, amount: nominalUnik_(dasar, qris), status: 'pending',
+        snap_token: 'qris-' + acak_(48), access_token: '', created_at: iso_(new Date()), kode_promo: kode, potongan: potongan,
+        metode: 'qris', dikonfirmasi: ''
+      };
+      trx.tambah([t]);
+    }
+    return { metode: 'qris', order_id: t.order_id, snap_token: t.snap_token, harga: dasar, amount: angka_(t.amount), dikonfirmasi: Boolean(t.dikonfirmasi) };
+  });
+}
+
+function masihBaru_(t, hari) { return Date.parse(t.created_at) > Date.now() - hari * 86400000; }
+
+/** Nominal yang belum dipakai pesanan QRIS lain yang masih menunggu atau dibuat 7 hari terakhir. */
+function nominalUnik_(dasar, qris) {
+  var terpakai = {}, bebas = [];
+  qris.forEach(function (t) { if (t.status === 'pending' || masihBaru_(t, 7)) terpakai[angka_(t.amount)] = true; });
+  for (var k = 1; k <= KONFIG.KODE_UNIK_MAKS; k++) {
+    // Kode unik ditambahkan, kecuali kalau membuat nominal melewati batas bebas biaya QRIS.
+    var n = dasar <= KONFIG.QRIS_BEBAS_BIAYA && dasar + k > KONFIG.QRIS_BEBAS_BIAYA ? dasar - k : dasar + k;
+    if (n > 0 && !terpakai[n]) bebas.push(n);
+  }
+  if (!bebas.length) gagal_('SIBUK', 'Pesanan sedang penuh. Silakan coba lagi nanti.');
+  return bebas[Math.floor(Math.random() * bebas.length)];
+}
+
+/** Pembeli menyatakan sudah membayar. Hanya menandai untuk diperiksa admin, tidak pernah membuka akses. */
+function konfirmasiQris_(b, userId) {
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions'), t = trx.cari('order_id', b.order_id);
+    if (!t || t.metode !== 'qris' || t.user_id !== userId) gagal_('TRANSAKSI', 'Transaksi tidak ditemukan.');
+    if (t.status !== 'paid' && !(t.status === 'pending' && t.dikonfirmasi)) trx.ubah(t, { status: 'pending', dikonfirmasi: iso_(new Date()) });
+    return { status: t.status };
+  });
+}
+
+function adminPutuskanQris_(b) {
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions'), t = trx.cari('order_id', b.order_id);
+    if (!t || t.metode !== 'qris' || t.tipe !== 'member') gagal_('TRANSAKSI', 'Pesanan QRIS tidak ditemukan.');
+    if (t.status === 'paid') gagal_('TRANSAKSI', 'Pesanan ini sudah disetujui sebelumnya. Kuota tidak ditambah lagi.');
+    if (b.setuju === true) lunasiMember_(t);
+    else if (b.setuju === false) trx.ubah(t, { status: 'ditolak', dikonfirmasi: '' });
+    else gagal_('INPUT', 'Pilih setujui atau tolak.');
+    return { status: t.status };
+  });
 }
 
 // ============================================================================
@@ -399,9 +490,10 @@ function cariPromo_(kodeMentah, userId) {
   if (p.berlaku_sampai && iso_(new Date()).slice(0, 10) > p.berlaku_sampai) gagal_('PROMO', 'Masa berlaku kode promo ini sudah berakhir.');
   var dipakai = tabel_('Transactions').semua().filter(function (t) { return t.kode_promo === kode; });
   if (dipakai.some(function (t) { return t.user_id === userId && t.status === 'paid'; })) gagal_('PROMO', 'Anda sudah pernah memakai kode promo ini.');
-  // Pesanan orang lain yang belum dibayar ikut dihitung selama 24 jam, sesuai umur tagihan Snap.
+  // Pesanan orang lain yang belum dibayar ikut dihitung selama 24 jam, sesuai umur tagihan Snap. Pesanan QRIS
+  // yang sudah dikonfirmasi pembelinya dihitung sampai admin memutuskan.
   var terpakai = dipakai.filter(function (t) {
-    return t.status === 'paid' || (t.status === 'pending' && t.user_id !== userId && Date.parse(t.created_at) > Date.now() - 24 * 3600000);
+    return t.status === 'paid' || (t.status === 'pending' && t.user_id !== userId && (t.dikonfirmasi || masihBaru_(t, 1)));
   }).length;
   if (angka_(p.maks_pakai) && terpakai >= angka_(p.maks_pakai)) gagal_('PROMO', 'Kuota kode promo ini sudah habis.');
   return p;
@@ -431,6 +523,16 @@ function cekPromo_(b, userId) {
  */
 function cekPembayaran_(b) {
   var t = ambil();
+  if (t.metode === 'qris') {
+    if (t.status === 'pending' && !t.dikonfirmasi && !masihBaru_(t, 1)) {
+      t = denganKunci_(function () {
+        var x = ambil();
+        if (x.status === 'pending' && !x.dikonfirmasi) tabel_('Transactions').ubah(x, { status: 'expire' });
+        return x;
+      });
+    }
+    return { status: t.status, tipe: t.tipe, access_token: '', dikonfirmasi: Boolean(t.dikonfirmasi) };
+  }
   if (t.status === 'pending') {
     var cache = CacheService.getScriptCache();
     var kunci = 'sinkron:' + t.order_id;
@@ -724,39 +826,72 @@ function adminSimpanPaket_(b) {
  * Satu sel Sheets memuat paling banyak 50.000 karakter, jadi gambar dipecah ke baris qris_1, qris_2, dan
  * seterusnya. Baris "qris" berisi jumlah pecahannya, 0 kalau dihapus admin.
  */
-function qris_() {
+/** Isi tab Settings sebagai objek. Kosong kalau tabnya belum ada. */
+function setelan_() {
   var data = {};
-  if (bukaDatabase_().getSheetByName('Settings')) {
-    tabel_('Settings').semua().forEach(function (o) { data[o.kunci] = o.nilai; });
-  }
+  if (bukaDatabase_().getSheetByName('Settings')) tabel_('Settings').semua().forEach(function (o) { data[o.kunci] = o.nilai; });
+  return data;
+}
+
+function gambarSetelan_(data, kunci) {
+  var gambar = '';
+  for (var i = 1; i <= angka_(data[kunci]); i++) gambar += data[kunci + '_' + i] || '';
+  return gambar;
+}
+
+/** QRIS bayar ikhlas di layar hasil kuis gratis. */
+function qris_() {
+  var data = setelan_();
   if (!punya_(data, 'qris')) {
     return { gambar: 'https://lh3.googleusercontent.com/d/' + QRIS_AWAL_ID + '=w1200', unduh: 'https://drive.google.com/uc?export=download&id=' + QRIS_AWAL_ID };
   }
-  var gambar = '';
-  for (var i = 1; i <= angka_(data.qris); i++) gambar += data['qris_' + i] || '';
+  var gambar = gambarSetelan_(data, 'qris');
   return { gambar: gambar, unduh: gambar };
 }
 
-function adminSimpanQris_(b) {
-  var gambar = String(b.gambar || '');
+function gambarQrisSah_(v) {
+  var gambar = String(v || '');
   if (gambar.length > KONFIG.MAKS_QRIS || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]+=*$/.test(gambar)) gagal_('INPUT', 'Gambar QRIS tidak valid atau terlalu besar.');
-  tulisQris_(gambar);
+  return gambar;
+}
+
+function adminSimpanQris_(b) {
+  var gambar = gambarQrisSah_(b.gambar);
+  denganKunci_(function () { tulisGambarSetelan_('qris', gambar); });
   return { tersimpan: true };
 }
 
 function adminHapusQris_() {
-  tulisQris_('');
+  denganKunci_(function () { tulisGambarSetelan_('qris', ''); });
   return { terhapus: true };
 }
 
-function tulisQris_(gambar) {
+function adminBayar_() {
+  var data = setelan_();
+  return { metode: data.metode_bayar === 'qris' ? 'qris' : 'midtrans', gambar: gambarSetelan_(data, 'qris_paket') };
+}
+
+/** b.gambar opsional: tanpa gambar baru, QRIS paket yang sudah tersimpan tetap dipakai. */
+function adminSimpanBayar_(b) {
+  var metode = pilih_(b.metode, ['midtrans', 'qris'], 'Metode bayar'), gambar = b.gambar ? gambarQrisSah_(b.gambar) : '';
   denganKunci_(function () {
-    setupDatabase(); // membuat tab Settings kalau belum ada
-    var t = tabel_('Settings'), pecahan = gambar.match(/.{1,45000}/g) || [];
-    // Dari bawah ke atas, karena menghapus baris menggeser baris di bawahnya.
-    t.semua().filter(function (o) { return /^qris(_\d+)?$/.test(o.kunci); }).reverse().forEach(t.hapus);
-    t.tambah([{ kunci: 'qris', nilai: pecahan.length }].concat(pecahan.map(function (x, i) { return { kunci: 'qris_' + (i + 1), nilai: x }; })));
+    setupDatabase(); // kolom metode dan dikonfirmasi di Transactions
+    if (gambar) tulisGambarSetelan_('qris_paket', gambar);
+    if (metode === 'qris' && !angka_(setelan_().qris_paket)) gagal_('INPUT', 'Pasang gambar QRIS untuk paket member dulu.');
+    var t = tabel_('Settings'), lama = t.cari('kunci', 'metode_bayar');
+    if (lama) t.ubah(lama, { nilai: metode });
+    else t.tambah([{ kunci: 'metode_bayar', nilai: metode }]);
   });
+  return { metode: metode };
+}
+
+/** Harus dipanggil di dalam denganKunci_. Satu sel Sheets terlalu kecil, jadi gambar dipecah ke kunci_1, kunci_2, dst. */
+function tulisGambarSetelan_(kunci, gambar) {
+  setupDatabase(); // membuat tab Settings kalau belum ada
+  var t = tabel_('Settings'), pecahan = gambar.match(/.{1,45000}/g) || [], milik = new RegExp('^' + kunci + '(_\\d+)?$');
+  // Dari bawah ke atas, karena menghapus baris menggeser baris di bawahnya.
+  t.semua().filter(function (o) { return milik.test(o.kunci); }).reverse().forEach(t.hapus);
+  t.tambah([{ kunci: kunci, nilai: pecahan.length }].concat(pecahan.map(function (x, i) { return { kunci: kunci + '_' + (i + 1), nilai: x }; })));
 }
 
 function adminPromo_() {
@@ -835,7 +970,8 @@ function adminTransaksi_() {
 
 function adminSinkronTransaksi_(b) {
   var id = String(b.order_id || '');
-  if (!tabel_('Transactions').cari('order_id', id)) gagal_('TRANSAKSI', 'Transaksi tidak ditemukan.');
+  var t = tabel_('Transactions').cari('order_id', id);
+  if (!t || t.metode === 'qris') gagal_('TRANSAKSI', 'Transaksi Midtrans tidak ditemukan.');
   sinkronkan_(id);
   return { status: tabel_('Transactions').cari('order_id', id).status };
 }

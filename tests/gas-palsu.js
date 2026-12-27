@@ -24,7 +24,7 @@ class Sheet {
       getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => (s.d[r - 1 + i] || [])[c - 1 + j] ?? '')),
       setValues(v) {
         if (v.length !== n || v.some(x => x.length !== m)) throw Error('ukuran range salah');
-        v.forEach((row, i) => { s.d[r - 1 + i] = row.map(tafsir); }); return rng;
+        v.forEach((row, i) => { const b = s.d[r - 1 + i] ||= []; while (b.length < c - 1) b.push(''); row.forEach((x, j) => { b[c - 1 + j] = tafsir(x); }); }); return rng;
       }, setFontWeight: () => rng };
     return rng;
   }

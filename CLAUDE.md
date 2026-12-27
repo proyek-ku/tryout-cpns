@@ -9,7 +9,7 @@ Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.githu
 - Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
 - Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
 - Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings Promos`. Kolom baru selalu ditambahkan di akhir `SKEMA`; `setupDatabase` menambahkannya ke tab lama.
-- Pembayaran: Midtrans Snap, masih **Sandbox**.
+- Pembayaran paket member: dipilih admin di tab Pembayaran (`metode_bayar` di `Settings`). `midtrans` = Snap, masih **Sandbox**, menunggu akun Production disetujui. `qris` = QRIS milik Andre dengan nominal unik, disetujui manual di tab Transaksi.
 
 Tipe paket (kolom `tipe` di `Packages`):
 
@@ -17,7 +17,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 |---|---|---|---|
 | `guest` | soal | selalu 0 | siapa saja tanpa login, QRIS bayar seikhlasnya di layar hasil |
 | `ujian` | soal | selalu 0, tidak dijual sendiri | member login, memotong 1 kuota |
-| `member` | kuota, tanpa soal | wajib di atas 0 | member login, bayar lewat Midtrans |
+| `member` | kuota, tanpa soal | wajib di atas 0 | member login, bayar lewat Midtrans atau QRIS |
 
 `README.md` berisi struktur file dan cara pasang backend.
 
@@ -30,14 +30,16 @@ Tipe paket (kolom `tipe` di `Packages`):
 - [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
 - [x] Kode promo (tab `Promos`, hanya paket `member`): persen atau rupiah, satu kali per akun, sisa bayar minimal `KONFIG.MIN_BAYAR`. Potongan dihitung ulang di server di dalam kunci saat checkout.
 - [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
-- [ ] Tes bayar sungguhan di Sandbox. Belum pernah dibuktikan: Server Key, dan kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
+- [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
+- [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
+- [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
 ## Aturan yang tidak boleh dilanggar
 
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
 2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
-4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan. QRIS di layar hasil tidak dicek dan tidak pernah membuka akses.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, dan pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
 6. Tamu tidak pernah lewat Midtrans, dan kuota tidak pernah terpakai di kuis `guest`. Kuis `guest` lama yang harganya bukan 0 ditolak `checkoutGuest` sampai admin menyimpannya dengan harga 0, jangan digratiskan otomatis.
 7. Teks dari data ditampilkan lewat `el()` / `textContent`, jangan `innerHTML`.
@@ -53,6 +55,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 - Tautan internal ditulis `./`, `ujian`, dan `admin`, tanpa `.html`. `api.js` merapikan alamat lama berakhiran `.html` dan tetap membawa token setelah `#`.
 - Komentar di dalam SVG tidak boleh memuat dua tanda hubung berurutan. Berkasnya jadi tidak sah dan semua ikon hilang tanpa pesan error.
 - `ujian.js` menambah satu entri riwayat browser supaya tombol kembali Android bertanya dulu. Jawaban selalu ditulis ke localStorage saat dipilih, jangan menundanya.
+- Nominal unik QRIS (`nominalUnik_`) ditambahkan ke harga, kecuali kalau totalnya melewati Rp100.000: di sana dikurangi, supaya tetap di batas bebas biaya QRIS.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah

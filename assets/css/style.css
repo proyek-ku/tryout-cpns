@@ -136,6 +136,12 @@ button.pilihan:hover { background: var(--kabut); }
 .nav-link { min-height: 48px; min-width: 48px; }
 .kabar { background: #e0f2eb; padding: .7rem 1rem; border-radius: 4px; }
 .kode-promo { text-transform: uppercase; letter-spacing: .04em; }
+.atur-bayar { max-width: 44rem; margin-bottom: 2.5rem; padding-bottom: 2rem; border-bottom: 2px solid var(--tinta); }
+.atur-bayar .form-check { display: grid; grid-template-columns: 1.75rem 1fr; align-items: center; min-height: 48px; padding: 0; }
+.atur-bayar .form-check-input { float: none; margin: 0; width: 1.25rem; height: 1.25rem; border-color: var(--redup); }
+.atur-bayar .form-check-label { padding: .6rem 0; }
+.atur-bayar .form-text { grid-column: 2; margin: 0 0 .5rem; }
+.nominal { font-size: 1.2rem; white-space: nowrap; }
 .bersih { max-width: 40rem; margin-top: 2.5rem; padding-top: 1.5rem; border-top: 2px solid var(--tinta); }
 textarea.teks-import { min-height: 28rem; font-size: 1rem; }
 .pra { padding: .9rem 0; border-top: 1px solid var(--garis); }
@@ -226,6 +232,8 @@ body:has(#layarSoal:not([hidden])) { background: #e4e9f0; }
 .dukungan { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--garis); }
 .gambar-qris { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 0 1rem; }
 .link-ujian { overflow-wrap: anywhere; }
+.qris-nominal { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .5rem; }
+.qris-nominal strong { font-size: 2rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 991.98px) {
   /* Tombol ujian menempel di bawah layar, dalam jangkauan jempol. */

@@ -42,7 +42,7 @@ PNG di `assets/img/` dibuat dari `logo.svg` versi putih di atas `#1d4e9e`. Kalau
 |---|---|---|---|
 | Kuis gratis (tamu) | `guest` | 0 | Berisi soal. Dikerjakan tanpa login, lalu muncul QRIS bayar seikhlasnya. |
 | Ujian khusus member | `ujian` | 0 | Berisi soal. Tidak dijual sendiri, dibuka member dengan 1 kuota. |
-| Paket kuota (member) | `member` | di atas 0 | Tidak berisi soal. Dibayar lewat Midtrans, menambah kuota. |
+| Paket kuota (member) | `member` | di atas 0 | Tidak berisi soal. Dibayar lewat Midtrans atau QRIS pemilik, menambah kuota. |
 
 Paket kuota baru bisa dibeli kalau ada ujian khusus member yang aktif dan sudah punya soal. Kuis tamu lama yang masih berharga tidak tampil di halaman depan. Untuk membukanya, simpan ulang di panel admin sebagai kuis gratis atau ujian khusus member.
 
@@ -57,6 +57,15 @@ Paket kuota baru bisa dibeli kalau ada ujian khusus member yang aktif dan sudah 
 2. Jalankan fungsi `setupDatabase`, setujui izin yang diminta: Sheets, koneksi keluar, dan Google Drive khusus berkas yang dibuat skrip ini (`drive.file`). Layanan lanjutan Drive API v3 sudah tercantum di `appsscript.json`. Opsional: jalankan `isiPaketContoh` untuk mengisi lima paket contoh. Soalnya dimasukkan sendiri lewat panel admin.
 3. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Salin URL yang berakhiran `/exec`.
 4. Dashboard Midtrans (Sandbox) > Settings > Payment > Notification URL: tempel URL `/exec`.
+
+## Cara bayar paket member
+
+Dipilih di panel admin, tab Pembayaran.
+
+- **Midtrans**: status lunas datang dari webhook, kuota bertambah otomatis.
+- **QRIS saya**: pembeli membayar ke QRIS pemilik dengan nominal unik, lalu menekan "Saya sudah bayar". Kuota bertambah setelah admin menekan Setujui di tab Transaksi. Cocokkan nominal dengan uang yang benar-benar masuk, bukan dengan tangkapan layar. QRIS paket terpisah dari QRIS bayar ikhlas.
+
+Pesanan yang sudah dibuat tetap memakai cara bayar semula walaupun pilihannya diganti.
 
 ## Gambar soal
 
