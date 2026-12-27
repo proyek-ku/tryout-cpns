@@ -185,6 +185,8 @@ var AKSI_ADMIN = {
   adminBayar: adminBayar_,
   adminSimpanBayar: adminSimpanBayar_,
   adminPutuskanQris: adminPutuskanQris_,
+  adminKontak: kontak_,
+  adminSimpanKontak: adminSimpanKontak_,
   adminKabar: adminKabar_,
   adminKunciHp: adminKunciHp_,
   adminPromo: adminPromo_,
@@ -796,14 +798,42 @@ function adminLogin_(b) {
 }
 
 function sesiMember_(u) {
-  return { token: buatToken_(u.user_id, 'member', KONFIG.UMUR_TOKEN_MEMBER_JAM), profil: profilPublik_(u) };
+  return { token: buatToken_(u.user_id, 'member', KONFIG.UMUR_TOKEN_MEMBER_JAM), profil: Object.assign(profilPublik_(u), { kontak: kontak_() }) };
 }
 
 function profilPublik_(u) {
   return { nama: u.nama, email: u.email, no_wa: u.no_wa, kuota_tryout: angka_(u.kuota_tryout), paket_aktif: u.paket_aktif };
 }
 
-function profil_(b, userId) { return profilPublik_(ambilUser_(userId)); }
+function profil_(b, userId) { return Object.assign(profilPublik_(ambilUser_(userId)), { kontak: kontak_() }); }
+
+/**
+ * Kontak admin untuk pembayaran yang belum terverifikasi. Hanya dikirim ke member yang sudah masuk, supaya nomornya tidak
+ * terbaca umum. Disimpan di cache karena tab Settings juga memuat gambar QRIS yang besar.
+ */
+function kontak_() {
+  var cache = CacheService.getScriptCache(), ada = cache.get('kontak');
+  if (ada) return JSON.parse(ada);
+  var s = setelan_(), k = { wa: s.kontak_wa || '', tiktok: s.kontak_tiktok || '' };
+  cache.put('kontak', JSON.stringify(k), 21600);
+  return k;
+}
+
+/** Kosong = tombolnya tidak tampil. Nomor disimpan dalam format wa.me: kode negara tanpa + dan tanpa nol di depan. */
+function adminSimpanKontak_(b) {
+  var wa = wa_(b.wa).replace(/^\+/, '').replace(/^0/, '62');
+  if (/^8\d{8,}$/.test(wa)) wa = '62' + wa;
+  if (wa && !/^[1-9]\d{9,14}$/.test(wa)) gagal_('INPUT', 'Nomor WhatsApp belum benar. Contoh: 081234567890.');
+  var tiktok = String(b.tiktok || '').trim().replace(/^https?:\/\/(www\.|m\.)?tiktok\.com\//i, '').replace(/^@/, '').replace(/[\/?].*$/, '');
+  if (tiktok && !/^[A-Za-z0-9._]{2,24}$/.test(tiktok)) gagal_('INPUT', 'Nama akun TikTok belum benar. Contoh: @namaakun.');
+  denganKunci_(function () {
+    setupDatabase(); // tab Settings
+    tulisSetelan_('kontak_wa', wa);
+    tulisSetelan_('kontak_tiktok', tiktok);
+    CacheService.getScriptCache().remove('kontak');
+  });
+  return { wa: wa, tiktok: tiktok };
+}
 
 function ambilUser_(userId) {
   var u = tabel_('Users').cari('user_id', userId);

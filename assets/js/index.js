@@ -210,6 +210,7 @@ function masuk(p) {
   gambarPaket();
   muatRiwayat();
   muatPembelian();
+  if (Simpan.baca('pesanan')?.dikonfirmasi && adaKontak()) tampilPesanan(); // bilahnya sudah tampil sebelum kontak admin diketahui
 }
 function keluar() {
   profil = null;
@@ -270,6 +271,8 @@ async function muatPembelian() {
           x.potongan > 0 && el('p', {}, `Promo ${x.kode_promo}, hemat ${rupiah(x.potongan)}`), el('p', { class: 'nomor-pesanan' }, 'Nomor pesanan ' + x.order_id)),
         el('p', { class: 'riwayat-total ' + warna }, el('strong', {}, rupiah(x.amount)), el('span', {}, teks), x.status === 'paid' && x.jumlah_kuota > 0 && el('small', {}, `+${x.jumlah_kuota} kuota`)),
         x.snap_token && el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': `${x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'} ${x.nama_paket}`, onclick: () => { catatPesanan(x, x); bayar(); } }, x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'),
+        adaKontak() && ((x.status === 'pending' && x.dikonfirmasi) || x.status === 'ditolak') && el('p', { class: 'batas-bayar' }, 'Kuota belum bertambah? ',
+          el('button', { type: 'button', class: 'btn btn-link p-0 align-baseline', onclick: () => bukaKontak(x) }, 'Hubungi admin')),
         x.status === 'pending' && !x.dikonfirmasi && el('p', { class: 'batas-bayar' }, `Bayar sebelum ${tanggal(Date.parse(x.created_at) + 86400000)}. Setelah itu pesanan dihapus. `,
           el('button', { type: 'button', class: 'btn btn-link p-0 align-baseline', 'aria-label': 'Batalkan pesanan ' + x.nama_paket, onclick: e => { e.currentTarget.disabled = true; batalkanPesanan(x.order_id); } }, 'Batalkan pesanan')));
     })),
@@ -522,10 +525,30 @@ function bilah(teks, ...tombol) {
 function tampilPesanan(teks) {
   const o = Simpan.baca('pesanan');
   if (o?.metode === 'qris') {
-    if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa. Kuota bertambah setelah pembayaran ditemukan.`, ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
+    if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa. Kuota bertambah setelah pembayaran ditemukan.`, ...tombolAdmin(o), ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
     else bilah(teks || `Pesanan ${o.nama_paket} sebesar ${rupiah(o.amount)} menunggu pembayaran.`, ['Lihat QRIS', bukaQris], ['Batalkan', () => batalkanPesanan(o.order_id)]);
   } else if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', () => batalkanPesanan(o.order_id)]);
 }
+// ---------- hubungi admin ----------
+const adaKontak = () => Boolean(profil?.kontak && (profil.kontak.wa || profil.kontak.tiktok));
+/** Tombol untuk bilah atas, atau daftar kosong kalau admin belum mengisi kontak. */
+const tombolAdmin = o => adaKontak() ? [['Hubungi admin', () => bukaKontak(o)]] : [];
+/** WhatsApp bisa dibuka dengan pesan terisi. TikTok tidak, jadi pesannya disalin dan peserta menempelkannya sendiri. */
+function bukaKontak(o) {
+  const { wa, tiktok } = profil.kontak, pesan = ['Halo Admin Tryout CPNS, saya sudah membayar tetapi kuota saya belum bertambah.', 'Nama: ' + profil.nama, 'Paket: ' + o.nama_paket, 'Nominal: ' + rupiah(o.amount), 'Nomor pesanan: ' + o.order_id].join('\n');
+  $('pesanKontak').textContent = pesan;
+  $('ketKontak').textContent = '';
+  const tautan = (teks, href, gaya, onclick) => el('a', { class: 'btn ' + gaya, href, target: '_blank', rel: 'noopener', onclick }, teks);
+  $('tombolKontak').replaceChildren(...[
+    wa && tautan('Kirim lewat WhatsApp', `https://wa.me/${wa}?text=${encodeURIComponent(pesan)}`, 'btn-utama'),
+    tiktok && tautan('Salin pesan dan buka TikTok', 'https://www.tiktok.com/@' + tiktok, wa ? 'btn-garis' : 'btn-utama', () => {
+      navigator.clipboard?.writeText(pesan).then(() => { $('ketKontak').textContent = `Pesan sudah disalin. Di profil @${tiktok}, ketuk Pesan, lalu tempelkan.`; },
+        () => { $('ketKontak').textContent = 'Pesan tidak dapat disalin otomatis. Silakan salin tulisan di atas.'; });
+    })
+  ].filter(Boolean));
+  modal('modalKontak').show();
+}
+
 /** Dibatalkan juga di server, supaya tidak tersisa di riwayat pembelian. Kalau gagal, pesanannya hilang sendiri setelah 24 jam. */
 async function batalkanPesanan(order_id) {
   if (Simpan.baca('pesanan')?.order_id === order_id) batalkan();
@@ -576,7 +599,7 @@ async function pantau(langsung) {
       return bilah(r.status === 'ditolak'
         ? `Admin belum menemukan pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)}. Jika Anda sudah membayar, silakan kirim konfirmasi ulang.`
         : `Pesanan ${o.nama_paket} dihapus karena belum dibayar dalam 24 jam. Jika Anda sudah membayar ${rupiah(o.amount)}, silakan kirim konfirmasi.`,
-      ['Saya sudah bayar', konfirmasiUlang], ['Tutup', batalkan]);
+      ['Saya sudah bayar', konfirmasiUlang], ...tombolAdmin(o), ['Tutup', batalkan]);
     }
     if (r && r.status === 'expire') {
       Simpan.hapus('pesanan');

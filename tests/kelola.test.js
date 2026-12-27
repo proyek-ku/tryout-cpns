@@ -208,7 +208,7 @@ test('member: daftar tanpa hash, tambah, ubah, dan email tetap unik', () => {
   assert.equal(kode(simpanMember(w, { ...baru, email: 'SARI@mail.com' })), 'EMAIL');
   assert.equal(kode(simpanMember(w, { user_id, nama: 'Budi', email: 'sari@mail.com' })), 'EMAIL');
   assert.ok(simpanMember(w, { user_id, nama: 'Budi S', email: 'budi@mail.com', no_wa: '081111111111', kuota_awal: 3, kuota_tryout: 7, password: 'tidak-dipakai' }).ok);
-  assert.deepEqual(masuk(w, 'budi@mail.com', 'sandi-budi').data.profil, { nama: 'Budi S', email: 'budi@mail.com', no_wa: '081111111111', kuota_tryout: 7, paket_aktif: '' });
+  assert.deepEqual(masuk(w, 'budi@mail.com', 'sandi-budi').data.profil, { nama: 'Budi S', email: 'budi@mail.com', no_wa: '081111111111', kuota_tryout: 7, paket_aktif: '', kontak: { wa: '', tiktok: '' } });
   assert.equal(kode(simpanMember(w, { user_id: 'X', nama: 'Budi', email: 'x@m.id' })), 'MEMBER');
   assert.equal(daftar().length, 2);
 });
@@ -354,4 +354,16 @@ test('salin soal: berdiri sendiri, gambarnya dipakai bersama sampai soal terakhi
   w.admin('adminHapusSoal', { question_id: asal.question_id }); assert.ok(!berkas()); w.admin('adminHapusSoal', { question_id: salin.question_id }); assert.ok(berkas());
   for (const package_id of ['MEMBER-1X', 'TIDAK-ADA']) assert.equal(kode(w.admin('adminSalinSoal', { question_ids: [soal()[0].question_id], package_id })), 'PAKET');
   assert.equal(kode(w.admin('adminSalinSoal', { question_ids: ['x'], package_id: 'KUIS-01' })), 'SOAL'); assert.equal(kode(w.member('adminSalinSoal', { question_ids: ['x'], package_id: 'KUIS-01' })), 'LOGIN');
+});
+
+// ---------- kontak admin ----------
+test('kontak admin: dirapikan, hanya untuk member yang masuk, dan bisa dikosongkan', () => {
+  const w = siap(), simpan = (wa, tiktok = '') => w.admin('adminSimpanKontak', { wa, tiktok }), kontak = () => w.member('profil').data.kontak;
+  assert.deepEqual(kontak(), { wa: '', tiktok: '' });
+  for (const [isi, jadi] of [['0812-3456-7890', '6281234567890'], ['+62 812 3456 7890', '6281234567890'], ['81234567890', '6281234567890'], ['6281234567890', '6281234567890'], ['', '']]) assert.equal(simpan(isi).data.wa, jadi, isi);
+  for (const [isi, jadi] of [['@bang.andre', 'bang.andre'], ['https://www.tiktok.com/@bang_andre?lang=id', 'bang_andre'], ['bangandre', 'bangandre']]) assert.equal(simpan('', isi).data.tiktok, jadi, isi);
+  for (const [wa, tiktok] of [['12345', ''], ['abc', ''], ['', 'a b'], ['', '<script>']]) assert.equal(kode(simpan(wa, tiktok)), 'INPUT', wa + tiktok);
+  simpan('081234567890', '@bangandre'); assert.deepEqual(kontak(), { wa: '6281234567890', tiktok: 'bangandre' }); assert.deepEqual(w.post({ action: 'login', email: 'sari@mail.com', password: 'password1' }).data.profil.kontak, kontak());
+  assert.ok(!JSON.stringify([w.post({ action: 'daftarPaket' }), w.post({ action: 'qris' })]).includes('6281234567890')); assert.equal(kode(w.member('adminSimpanKontak', { wa: '081', tiktok: '' })), 'LOGIN'); assert.equal(kode(w.post({ action: 'adminKontak' })), 'LOGIN');
+  simpan('', ''); assert.deepEqual(kontak(), { wa: '', tiktok: '' });
 });

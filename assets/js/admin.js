@@ -266,6 +266,7 @@ const MUAT = {
     teksBayar = await bacaQr(r.gambar);
     return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.', teksBayar ? 'QR ini bisa memakai nominal otomatis. Tekan Simpan pembayaran untuk mengaktifkannya.' : QR_TAK_TERBACA, !teksBayar);
   }),
+  kontak: () => admin('adminKontak').then(tampilKontak).catch(e => pesanSalah($('formKontak'), e.message)),
   acc: () => isi('isiAcc', async () => tampilAcc(await admin('adminKabar'))),
   qris: () => isi('isiQris', async () => {
     const { gambar } = await API.panggil('qris');
@@ -307,7 +308,7 @@ const MUAT = {
   hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
   member: () => DAFTAR.member.muat(() => admin('adminMember'))
 };
-document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') { MUAT.bayar(); MUAT.acc(); } }));
+document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') { MUAT.bayar(); MUAT.acc(); MUAT.kontak(); } }));
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
 
 // ---------- paket ----------
@@ -851,6 +852,23 @@ $('formBayar').onsubmit = e => {
     $('byBerkas').value = '';
     kabar(metode === 'qris' ? 'Tersimpan. Paket member sekarang dibayar lewat QRIS kamu.' : 'Tersimpan. Paket member sekarang dibayar lewat Midtrans.');
     await MUAT.bayar();
+  });
+};
+
+// ---------- kontak admin ----------
+function tampilKontak(k) {
+  $('kWa').value = k.wa;
+  $('kTiktok').value = k.tiktok && '@' + k.tiktok;
+  const uji = (teks, href) => el('a', { href, target: '_blank', rel: 'noopener', class: 'me-3' }, teks);
+  $('ujiKontak').replaceChildren(...[k.wa && uji('Coba WhatsApp', 'https://wa.me/' + k.wa), k.tiktok && uji('Coba TikTok', 'https://www.tiktok.com/@' + k.tiktok)].filter(Boolean));
+}
+$('formKontak').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    const k = await admin('adminSimpanKontak', { wa: $('kWa').value, tiktok: $('kTiktok').value });
+    tampilKontak(k);
+    kabar(k.wa || k.tiktok ? 'Kontak tersimpan. Coba tautannya untuk memastikan akunnya benar.' : 'Kontak dikosongkan. Tombol hubungi admin tidak tampil ke pembeli.');
   });
 };
 
