@@ -37,11 +37,12 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
 - [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Terbukti dengan pembayaran asli 27 Desember 2026.
-- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Notifikasi DANA Bisnis berjudul "Pembayaran Masuk" dan berisi "Rp1.406 diterima di NAMA USAHA". Bentuk itu sudah dikenali dan ada tesnya, tetapi kiriman dari HP pemilik belum terbukti sampai. Tiga pembayaran asli lewat QRIS bernominal sudah lunas (disetujui manual). Sebab kiriman ditolak tampil di tab Pembayaran (`kabarGagal_`).
+- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Notifikasi DANA Bisnis berjudul "Pembayaran Masuk" dan berisi "Rp1.406 diterima di NAMA USAHA". Bentuk itu sudah dikenali dan ada tesnya, dan HP pemilik sudah tersambung per 28 Desember 2026, tetapi pelunasan otomatis dengan pembayaran asli belum terbukti. Tiga pembayaran asli lewat QRIS bernominal sudah lunas (disetujui manual). Sebab kiriman ditolak tampil di tab Pembayaran (`kabarGagal_`).
 - [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [x] Grup soal, kocok per paket (`kocok` di `Packages`: `TWK TIU TKP OPSI`), dan salin soal ke kuis lain. Tesnya di `tests/kelola.test.js`.
 - [x] Riwayat pembelian di dashboard member (`riwayatBeli_`), termasuk melanjutkan pembayaran yang belum selesai.
 - [x] Kontak admin (WhatsApp dan TikTok) untuk pembayaran yang belum terverifikasi: `kontak_`, diisi Andre di tab Pembayaran, hanya dikirim ke member yang sudah masuk. Jangan menulis nomornya di repo.
+- [x] Profil: member mengubah data, kata sandi, dan menghapus akunnya sendiri (`simpanProfil_`, `gantiSandi_`, `hapusAkun_`). Admin mengganti username dan password lewat tombol Akun admin (`adminSimpanProfil_`, tetap di Script Properties). Kata sandi yang salah memakai kode `SANDI`, bukan `LOGIN`, supaya sesinya tidak berakhir.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -80,7 +81,8 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - `grup` hanya untuk admin, jangan dikirim di `muatUjian`: topik bisa menjadi petunjuk jawaban.
 - Kuis yang tidak memuat ketiga bagian tampil di "Latihan khusus" di dashboard, bukan di petak nomor (`latihanKhusus`).
 - Pesanan member yang tidak dibayar (`takDibayar_`) disembunyikan dari member dan admin setelah 24 jam, dan barisnya baru dihapus setelah 7 hari (`hapusTakDibayar_`). Jangan dipercepat: selama itu uang yang telat masuk masih dicocokkan, dan nominal uniknya tidak boleh dipakai pesanan lain.
-- jsQR dan qrcode-generator dimuat dari CDN hanya saat dibutuhkan lewat `muatSkrip()`, lengkap dengan hash `integrity`. Ganti hash-nya kalau versinya diganti.
+- Bootstrap, font, jsQR, dan qrcode-generator disimpan di `assets/pustaka/`, jangan dikembalikan ke CDN: 28 Desember 2026 jsdelivr tidak bisa dibuka dari jaringan pemilik, dan QRIS bernominal diam-diam berubah menjadi QRIS biasa. Nama berkasnya memuat versi, jadi ganti namanya kalau versinya diganti. jsQR dan qrcode-generator dimuat saat dibutuhkan lewat `muatSkrip()`.
+- Token admin memuat sidik jari username dan password (`subAdmin_`). Mengganti salah satunya, dari panel atau dari Script Properties, mengeluarkan semua sesi admin.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah

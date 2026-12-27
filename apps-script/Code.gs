@@ -140,6 +140,9 @@ var AKSI_PUBLIK = {
 
 var AKSI_MEMBER = {
   profil: profil_,
+  simpanProfil: simpanProfil_,
+  gantiSandi: gantiSandi_,
+  hapusAkun: hapusAkun_,
   checkoutMember: checkoutMember_,
   qrisPaket: qrisPaket_,
   konfirmasiQris: konfirmasiQris_,
@@ -185,6 +188,8 @@ var AKSI_ADMIN = {
   adminBayar: adminBayar_,
   adminSimpanBayar: adminSimpanBayar_,
   adminPutuskanQris: adminPutuskanQris_,
+  adminProfil: function () { return { username: wajibProp_('ADMIN_USERNAME') }; },
+  adminSimpanProfil: adminSimpanProfil_,
   adminKontak: kontak_,
   adminSimpanKontak: adminSimpanKontak_,
   adminKabar: adminKabar_,
@@ -220,7 +225,7 @@ function doPost(e) {
     if (punya_(AKSI_PUBLIK, aksi)) return AKSI_PUBLIK[aksi](body);
     if (punya_(AKSI_MEMBER, aksi)) return AKSI_MEMBER[aksi](body, bacaToken_(body.token, 'member'));
     if (punya_(AKSI_ADMIN, aksi)) {
-      bacaToken_(body.token, 'admin');
+      if (bacaToken_(body.token, 'admin') !== subAdmin_()) gagal_('LOGIN', 'Sesi berakhir. Silakan login lagi.');
       return AKSI_ADMIN[aksi](body);
     }
     gagal_('AKSI', 'Aksi tidak dikenal.');
@@ -793,7 +798,27 @@ function adminLogin_(b) {
     var sandi = wajibProp_('ADMIN_PASSWORD');
     if (sandi.length < 10) gagal_('KONFIG', 'ADMIN_PASSWORD minimal 10 karakter.');
     var cocok = samaAman_(String(b.username || ''), wajibProp_('ADMIN_USERNAME')) & samaAman_(String(b.password || ''), sandi);
-    return cocok ? { token: buatToken_('admin', 'admin', KONFIG.UMUR_TOKEN_ADMIN_JAM) } : null;
+    return cocok ? { token: buatToken_(subAdmin_(), 'admin', KONFIG.UMUR_TOKEN_ADMIN_JAM) } : null;
+  });
+}
+
+/** Ikut berubah kalau username atau password admin diganti, jadi semua sesi admin yang lama langsung mati. */
+function subAdmin_() {
+  return 'admin-' + hmac_(wajibProp_('ADMIN_USERNAME') + ':' + wajibProp_('ADMIN_PASSWORD'), wajibProp_('TOKEN_SECRET')).slice(0, 16);
+}
+
+/** Tanpa password_baru = hanya username yang diganti. Keduanya tetap di Script Properties, jadi masih bisa diatur dari sana kalau lupa. */
+function adminSimpanProfil_(b) {
+  var username = teks_(b.username, 'Username', 3, 50), sandi = String(b.password_baru || '');
+  if (/\s/.test(username)) gagal_('INPUT', 'Username tidak boleh memakai spasi.');
+  if (sandi && (sandi.length < 10 || sandi.length > 128)) gagal_('INPUT', 'Password admin harus 10 sampai 128 karakter.');
+  if (sandi !== sandi.trim()) gagal_('INPUT', 'Password tidak boleh diawali atau diakhiri spasi.');
+  pastikanSandi_('admin', function () { return samaAman_(String(b.password_lama || ''), wajibProp_('ADMIN_PASSWORD')); });
+  return denganKunci_(function () {
+    var props = PropertiesService.getScriptProperties();
+    props.setProperty('ADMIN_USERNAME', username);
+    if (sandi) props.setProperty('ADMIN_PASSWORD', sandi);
+    return { username: username, token: buatToken_(subAdmin_(), 'admin', KONFIG.UMUR_TOKEN_ADMIN_JAM) };
   });
 }
 
@@ -806,6 +831,53 @@ function profilPublik_(u) {
 }
 
 function profil_(b, userId) { return Object.assign(profilPublik_(ambilUser_(userId)), { kontak: kontak_() }); }
+
+/** Password saat ini, untuk perubahan yang penting. Batas percobaannya sama dengan login, tetapi salahnya tidak mengakhiri sesi. */
+function pastikanSandi_(siapa, cocok) {
+  try {
+    batasiLogin_(siapa, cocok);
+  } catch (e) {
+    if (e.kode === 'LOGIN') gagal_('SANDI', 'Kata sandi saat ini salah.');
+    throw e;
+  }
+}
+
+function sandiMember_(u, sandi) {
+  pastikanSandi_('m:' + u.email, function () { return cocokSandi_(String(sandi || ''), u.password_hash); });
+}
+
+/** Mengganti email harus dengan password, karena email dipakai untuk masuk. Kuota tidak pernah bisa diubah dari sini. */
+function simpanProfil_(b, userId) {
+  var data = { nama: teks_(b.nama, 'Nama', 2, 100), email: email_(b.email, true), no_wa: wa_(b.no_wa) };
+  var lama = ambilUser_(userId);
+  if (data.email !== lama.email) sandiMember_(lama, b.password);
+  return denganKunci_(function () {
+    var t = tabel_('Users'), u = ambilUser_(userId), sama = t.cari('email', data.email);
+    if (sama && sama.user_id !== userId) gagal_('EMAIL', 'Email ini sudah dipakai akun lain.');
+    t.ubah(u, data);
+    return Object.assign(profilPublik_(Object.assign({}, u, data)), { kontak: kontak_() });
+  });
+}
+
+function gantiSandi_(b, userId) {
+  var baru = sandiBaru_(b.password_baru);
+  sandiMember_(ambilUser_(userId), b.password_lama);
+  var hash = hashSandi_(baru);
+  denganKunci_(function () { tabel_('Users').ubah(ambilUser_(userId), { password_hash: hash }); });
+  return { tersimpan: true };
+}
+
+/** Sama seperti adminHapusMember_: transaksi dan nilai tetap tersimpan sebagai catatan admin. */
+function hapusAkun_(b, userId) {
+  sandiMember_(ambilUser_(userId), b.password);
+  return denganKunci_(function () {
+    if (adaUjianBerjalan_('user_id', userId)) gagal_('MEMBER', 'Anda sedang mengerjakan ujian. Silakan selesaikan ujiannya terlebih dahulu.');
+    var diperiksa = tabel_('Transactions').semua().some(function (t) { return t.user_id === userId && t.status === 'pending' && t.dikonfirmasi; });
+    if (diperiksa) gagal_('PESANAN', 'Pembayaran Anda masih diperiksa admin. Silakan tunggu sampai selesai sebelum menghapus akun.');
+    tabel_('Users').hapus(ambilUser_(userId));
+    return { terhapus: true };
+  });
+}
 
 /**
  * Kontak admin untuk pembayaran yang belum terverifikasi. Hanya dikirim ke member yang sudah masuk, supaya nomornya tidak

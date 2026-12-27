@@ -62,9 +62,36 @@ function keluar(pesan) {
 }
 function tampil(masuk) {
   $('formMasuk').hidden = masuk;
-  $('panel').hidden = $('btnKeluar').hidden = !masuk;
+  $('panel').hidden = $('btnKeluar').hidden = $('btnProfil').hidden = !masuk;
   if (masuk) MUAT.paket().then(MUAT.transaksi); // jumlah yang menunggu persetujuan langsung terlihat di tab
 }
+
+// ---------- akun admin ----------
+$('btnProfil').onclick = async e => {
+  const t = e.currentTarget, f = $('formProfil');
+  t.disabled = true;
+  try {
+    const { username } = await admin('adminProfil');
+    f.reset();
+    pesanSalah(f, '');
+    f.elements.username.value = username;
+    modal('modalProfil').show();
+  } catch (salah) { if (salah.kode !== 'LOGIN') kabar(salah.message); }
+  t.disabled = false;
+};
+$('formProfil').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget, d = Object.fromEntries(new FormData(f));
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    if (d.password_baru !== d.ulang) throw new Error('Password baru dan pengulangannya belum sama.');
+    delete d.ulang;
+    const r = await admin('adminSimpanProfil', d);
+    sessionStorage.setItem(KUNCI_TOKEN, r.token); // token lama mati bersama username atau password lama
+    tutup('modalProfil');
+    f.reset();
+    kabar(`Akun admin tersimpan. Masuk berikutnya memakai username ${r.username}${d.password_baru ? ' dan password baru' : ''}.`);
+  });
+};
 
 // ---------- tab ----------
 /** Di HP tiap baris menjadi kartu, dengan nama kolom dari data-label. */
@@ -806,11 +833,10 @@ const pratinjauBayar = (gambar, ket, nominal, masalah) => gambar ? el('div', { c
   nominal && el('p', { class: 'mb-0 ' + (masalah ? 'perhatian' : 'fw-bold') }, nominal))
   : el('p', { class: 'kosong' }, 'Belum ada QRIS untuk paket member.');
 const QR_TAK_TERBACA = 'QR-nya tidak terbaca otomatis, jadi pembeli mengetik nominalnya sendiri. Coba unggah gambar QRIS yang lebih jelas atau dipotong pas di kotak QR.';
-const PUSTAKA_BACA_QR = ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', 'sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx'];
 /** Isi kode QR dari gambar, atau '' kalau bukan QRIS atau tidak terbaca. Server memeriksanya lagi. */
 async function bacaQr(gambar) {
   try {
-    await muatSkrip(...PUSTAKA_BACA_QR);
+    await muatSkrip('assets/pustaka/jsqr-1.4.0.js');
     const img = el('img', { src: gambar });
     await img.decode();
     // Poster QRIS sering besar dengan QR kecil di tengah, jadi dicoba beberapa ukuran.

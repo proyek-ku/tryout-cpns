@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=19#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=20#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
@@ -120,11 +120,11 @@ function kartuHasil(h, soal) {
       el('p', { class: 'total-skor' }, el('span', {}, 'Total nilai'), el('strong', {}, h.total_skor), maks ? el('span', {}, 'dari ' + maks) : '')),
     grafikNilai(h, soal), bagianNilai(h).some(b => b.kkm !== null) && el('p', { class: 'ket-kkm' }, KET_KKM));
 }
-/** Memuat pustaka dari CDN sekali saja, hanya saat dibutuhkan. */
+/** Memuat pustaka sekali saja, hanya saat dibutuhkan. Berkasnya di assets/pustaka, karena CDN tidak selalu bisa dibuka dari semua jaringan. */
 const skripTermuat = {};
-function muatSkrip(src, integrity) {
+function muatSkrip(src) {
   return skripTermuat[src] ||= new Promise((ok, gagal) => {
-    const s = el('script', { src, integrity, crossorigin: 'anonymous' });
+    const s = el('script', { src });
     s.onload = ok;
     s.onerror = () => { delete skripTermuat[src]; s.remove(); gagal(new Error('Pustaka tidak dapat dimuat.')); };
     document.head.append(s);

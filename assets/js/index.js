@@ -227,6 +227,62 @@ function keluar() {
   $('btnKeluar').hidden = true;
   gambarPaket();
 }
+// ---------- profil ----------
+$('btnProfil').onclick = () => {
+  for (const id of ['formProfil', 'formGantiSandi', 'formHapusAkun']) { $(id).reset(); pesanSalah($(id), ''); }
+  document.querySelectorAll('#modalProfil details').forEach(d => { d.open = false; });
+  kabarProfil('');
+  isiProfil();
+  modal('modalProfil').show();
+};
+function isiProfil() {
+  $('prNama').value = profil.nama;
+  $('prEmail').value = profil.email;
+  $('prWa').value = profil.no_wa;
+  $('prSandi').value = '';
+  $('kotakPrSandi').hidden = true;
+  $('ketHapusAkun').textContent = `Akun dan ${profil.kuota_tryout ? `sisa ${profil.kuota_tryout} kuota Anda` : 'riwayat skor Anda'} tidak dapat dikembalikan setelah dihapus. Catatan pembayaran dan nilai tetap disimpan oleh admin.`;
+}
+function kabarProfil(teks) { $('kabarProfil').textContent = teks; $('kabarProfil').hidden = !teks; }
+const emailBerubah = () => $('prEmail').value.trim().toLowerCase() !== profil.email;
+$('prEmail').oninput = () => { $('kotakPrSandi').hidden = !emailBerubah(); };
+function pasangProfil(id, tunggu, aksi) {
+  $(id).onsubmit = e => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    kabarProfil('');
+    jalankan(f, f.querySelector('[type=submit]'), tunggu, async () => {
+      try { await aksi(f); } catch (salah) {
+        if (salah.kode === 'LOGIN') modal('modalProfil').hide(); // jalankan() membuka formulir masuk
+        throw salah;
+      }
+    });
+  };
+}
+pasangProfil('formProfil', 'Menyimpan...', async () => {
+  if (emailBerubah() && !$('prSandi').value) throw new Error('Silakan isi kata sandi saat ini untuk mengganti email.');
+  profil = await API.panggil('simpanProfil', denganToken({ nama: $('prNama').value, email: $('prEmail').value, no_wa: $('prWa').value, password: $('prSandi').value }));
+  $('dashNama').textContent = 'Halo, ' + profil.nama;
+  isiProfil();
+  kabarProfil('Profil Anda sudah tersimpan.');
+});
+pasangProfil('formGantiSandi', 'Menyimpan...', async f => {
+  if ($('gsBaru').value !== $('gsUlang').value) throw new Error('Kata sandi baru dan pengulangannya belum sama.');
+  await API.panggil('gantiSandi', denganToken({ password_lama: $('gsLama').value, password_baru: $('gsBaru').value }));
+  f.reset();
+  f.closest('details').open = false;
+  kabarProfil('Kata sandi Anda sudah diganti. Gunakan kata sandi baru saat masuk berikutnya.');
+});
+pasangProfil('formHapusAkun', 'Menghapus...', async () => {
+  await API.panggil('hapusAkun', denganToken({ password: $('haSandi').value }));
+  Simpan.hapus('pesanan');
+  Simpan.hapus('siap');
+  modal('modalProfil').hide();
+  keluar();
+  bilah('Akun Anda sudah dihapus. Terima kasih sudah berlatih bersama kami.', ['Tutup', () => bilah('')]);
+  scrollTo(0, 0);
+});
+
 const denganToken = d => ({ ...d, token: Simpan.baca('token') });
 async function segarkanProfil() {
   if (!Simpan.baca('token')) return;
@@ -416,7 +472,6 @@ async function bayar() {
 
 // ---------- bayar lewat QRIS, disetujui admin atau otomatis dari notifikasi HP pemilik ----------
 let gambarQris = {}; // per order_id, disimpan selama halaman terbuka supaya tidak diunduh berulang
-const PUSTAKA_QR = ['https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k'];
 async function bukaQris() {
   const o = Simpan.baca('pesanan');
   if (!o) return;
@@ -436,16 +491,16 @@ async function bukaQris() {
   pesanSalah($('modalQris'), '');
   modal('modalQris').show();
   const w = $('qrisGambar');
-  if (gambarQris[o.order_id]) return tampilQris(gambarQris[o.order_id], true);
+  if (gambarQris[o.order_id] && !gambarQris[o.order_id].cobaLagi) return tampilQris(gambarQris[o.order_id], true);
   $('qrisTunggu').hidden = true;
   langkahQris(null);
   w.replaceChildren(el('p', { class: 'kosong' }, 'Memuat QRIS...'));
   try {
     const r = await API.panggil('qrisPaket', denganToken({ order_id: o.order_id }));
     if (!r.gambar) throw new Error('QRIS belum tersedia. Silakan coba lagi nanti.');
-    // Kalau QR bernominal gagal dibuat, QRIS biasa tetap bisa dipakai dengan mengetik nominalnya.
+    // Kalau QR bernominal gagal dibuat, QRIS biasa tetap bisa dipakai dengan mengetik nominalnya, dan dicoba lagi saat dibuka ulang.
     const bernominal = r.teks ? await buatGambarQris(r.teks, r.merchant, o.amount).catch(() => '') : '';
-    gambarQris[o.order_id] = { biasa: r.gambar, bernominal, acc: r.acc_otomatis };
+    gambarQris[o.order_id] = { biasa: r.gambar, bernominal, acc: r.acc_otomatis, cobaLagi: Boolean(r.teks && !bernominal) };
     if (Simpan.baca('pesanan')?.order_id === o.order_id) tampilQris(gambarQris[o.order_id], true);
   } catch (e) {
     if (e.kode === 'LOGIN') { modal('modalQris').hide(); keluar(); return bukaAkun(false, bukaQris); }
@@ -474,7 +529,7 @@ function langkahQris(otomatis, acc) {
 }
 /** Gambar siap unduh berisi QR, nama merchant, dan nominal. @return data URL PNG */
 async function buatGambarQris(teks, merchant, nominal) {
-  await muatSkrip(...PUSTAKA_QR);
+  await muatSkrip('assets/pustaka/qrcode-generator-1.4.4.js');
   const qr = window.qrcode(0, 'M');
   qr.addData(teks);
   qr.make();

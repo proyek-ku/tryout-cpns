@@ -242,6 +242,49 @@ test('pesanan QRIS milik member yang sudah dihapus memberi pesan yang jelas', ()
   assert.equal(kode(w.admin('adminPutuskanQris', { order_id: t.order_id, setuju: true })), 'TRANSAKSI'); assert.equal(w.baris('Transactions')[0].status, 'pending');
 });
 
+// ---------- profil ----------
+test('profil member: ubah data sendiri, email butuh password, kuota tidak bisa ikut diubah', () => {
+  const w = siap(), simpan = x => w.member('simpanProfil', { nama: 'Sari Dewi', email: 'sari@mail.com', no_wa: '0811-2222-333', ...x });
+  assert.deepEqual([kode(simpan({ nama: '' })), kode(simpan({ email: 'x' })), kode(simpan({ no_wa: 'abc' }))], ['INPUT', 'INPUT', 'INPUT']);
+  const r = simpan({ kuota_tryout: 99, user_id: 'X', paket_aktif: 'Gratis' }).data;
+  assert.deepEqual([r.nama, r.no_wa, r.kuota_tryout, r.paket_aktif], ['Sari Dewi', '08112222333', 0, '']); assert.doesNotMatch(JSON.stringify(r), /v1\$|password/);
+  assert.equal(kode(simpan({ email: 'baru@mail.com' })), 'SANDI'); assert.equal(kode(simpan({ email: 'baru@mail.com', password: 'salah' })), 'SANDI');
+  w.admin('adminSimpanMember', { member: { nama: 'Budi', email: 'budi@mail.com', kuota_tryout: 0, password: 'sandi-budi' } });
+  assert.equal(kode(simpan({ email: 'BUDI@mail.com', password: 'password1' })), 'EMAIL');
+  assert.equal(simpan({ email: 'Baru@mail.com', password: 'password1' }).data.email, 'baru@mail.com');
+  assert.ok(masuk(w, 'baru@mail.com', 'password1').ok); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'LOGIN');
+  assert.equal(kode(w.post({ action: 'simpanProfil', nama: 'Siapa', email: 'a@b.id' })), 'LOGIN');
+});
+test('profil member: ganti kata sandi, dan tebakan yang salah dibatasi seperti login', () => {
+  const w = siap(), ganti = x => w.member('gantiSandi', { password_lama: 'password1', password_baru: 'sandi-baru-2', ...x });
+  assert.equal(kode(ganti({ password_baru: 'pendek' })), 'INPUT'); assert.equal(kode(ganti({ password_lama: 'salah' })), 'SANDI');
+  assert.ok(ganti().ok); assert.ok(masuk(w, 'sari@mail.com', 'sandi-baru-2').ok); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'LOGIN');
+  for (let i = 0; i < 5; i++) ganti(); // password lamanya sudah tidak berlaku
+  assert.equal(kode(ganti({ password_lama: 'sandi-baru-2' })), 'BLOKIR');
+});
+test('hapus akun sendiri: butuh password, ditolak saat ujian berjalan atau pembayaran diperiksa', () => {
+  const w = siap(), hapus = password => w.member('hapusAkun', { password });
+  manual(w); const { access_token } = mulai(w).data;
+  assert.equal(kode(hapus('salah')), 'SANDI'); assert.equal(kode(hapus('password1')), 'MEMBER');
+  w.post({ action: 'selesaiUjian', access_token, jawaban: {} });
+  w.admin('adminSimpanBayar', { metode: 'qris', gambar: 'data:image/png;base64,iVBORw0=' });
+  const t = w.member('checkoutMember', { package_id: 'MEMBER-1X' }).data; w.member('konfirmasiQris', { order_id: t.order_id });
+  assert.equal(kode(hapus('password1')), 'PESANAN'); w.admin('adminPutuskanQris', { order_id: t.order_id, setuju: false });
+  assert.ok(hapus('password1').ok); assert.equal(kode(w.member('profil')), 'LOGIN');
+  assert.equal(w.admin('adminMember').data.length, 0); assert.equal(trx(w).length, 2); assert.equal(hasil(w).length, 1);
+});
+test('akun admin: ganti username dan password mematikan sesi admin yang lama', () => {
+  const w = siap(), simpan = x => w.admin('adminSimpanProfil', { username: 'andre', password_lama: 'rahasia-admin', password_baru: 'rahasia-baru-1', ...x });
+  assert.deepEqual(w.admin('adminProfil').data, { username: 'admin' });
+  for (const x of [{ username: 'ab' }, { username: 'a b c' }, { password_baru: 'pendek' }, { password_baru: ' rahasia-baru-1' }]) assert.equal(kode(simpan(x)), 'INPUT', JSON.stringify(x));
+  assert.equal(kode(simpan({ password_lama: 'salah' })), 'SANDI'); assert.equal(w.props.ADMIN_USERNAME, 'admin');
+  const { token } = simpan().data, login = (username, password) => w.post({ action: 'adminLogin', username, password });
+  assert.equal(kode(w.admin('adminProfil')), 'LOGIN'); assert.equal(w.post({ action: 'adminProfil', token }).data.username, 'andre');
+  assert.equal(kode(login('admin', 'rahasia-admin')), 'LOGIN'); assert.ok(login('andre', 'rahasia-baru-1').ok);
+  assert.ok(w.post({ action: 'adminSimpanProfil', token, username: 'andre2', password_lama: 'rahasia-baru-1' }).ok); assert.ok(login('andre2', 'rahasia-baru-1').ok);
+  assert.doesNotMatch(JSON.stringify(w.sheets), /rahasia-baru-1/);
+});
+
 // ---------- pencarian dan izin ----------
 test('pencarian di server menjangkau data yang tidak muat di daftar terbaru', () => {
   const w = siap(), isi = Array.from({ length: 1005 }, (_, i) => ({ order_id: 'T' + i, tipe: 'member', nama: i ? 'Orang ' + i : 'Si Pertama', package_id: 'MEMBER-1X', amount: 1, status: 'paid' }));
@@ -257,7 +300,7 @@ test('semua aksi kelola data ditolak tanpa token admin dan tidak mengubah apa pu
   const w = siap(); manual(w); kerjakan(w); aturPaket(w, 'KUIS-01', { status: 'nonaktif' });
   const [t] = trx(w), [h] = hasil(w), q = w.admin('adminSoal', { package_id: 'KUIS-01' }).data[0], awal = JSON.stringify(w.sheets);
   const isi = { user_id: w.userId, package_id: 'KUIS-01', order_id: t.order_id, result_id: h.result_id, question_ids: [q.question_id], nama: 'X', email: 'x@m.id', password: 'password2', amount: 1, ref: 'form-0009', skor_twk: 1, skor_tiu: 1, skor_tkp: 1, member: { user_id: w.userId, nama: 'X', email: 'x@m.id' } };
-  for (const a of ['adminPaket', 'adminHapusPaket', 'adminHapusSoal', 'adminPesananManual', 'adminUbahTransaksi', 'adminHapusTransaksi', 'adminUbahHasil', 'adminHapusHasil', 'adminHitungUlang', 'adminMember', 'adminSimpanMember', 'adminSandiMember', 'adminHapusMember']) {
+  for (const a of ['adminPaket', 'adminHapusPaket', 'adminHapusSoal', 'adminPesananManual', 'adminUbahTransaksi', 'adminHapusTransaksi', 'adminUbahHasil', 'adminHapusHasil', 'adminHitungUlang', 'adminMember', 'adminSimpanMember', 'adminSandiMember', 'adminHapusMember', 'adminProfil', 'adminSimpanProfil']) {
     assert.equal(kode(w.post({ action: a, ...isi })), 'LOGIN', a); assert.equal(kode(w.member(a, isi)), 'LOGIN', a);
   }
   assert.equal(JSON.stringify(w.sheets), awal);

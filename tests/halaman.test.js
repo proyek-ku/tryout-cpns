@@ -59,3 +59,9 @@ test('daftar isi materi menuju bab yang ada', () => {
   assert.equal(menu.length, 7);
   for (const id of menu) assert.ok(s.includes(`<section id="${id}"`), id);
 });
+test('pustaka dan font dari situs sendiri, bukan CDN yang bisa terblokir, dan berkasnya ada', () => {
+  const semua = [...HALAMAN, 'assets/css/style.css', 'assets/js/index.js', 'assets/js/admin.js', 'assets/js/api.js', 'assets/js/baca-word.js'].map(baca).join('\n');
+  assert.doesNotMatch(semua, /jsdelivr|cdnjs|unpkg|googleapis|gstatic/);
+  const dipakai = new Set([...semua.matchAll(/pustaka\/([\w.-]+\.(?:js|css|woff2))/g)].map(m => m[1]));
+  assert.equal(dipakai.size, 8, [...dipakai].join()); for (const f of dipakai) assert.ok(fs.existsSync(path.join(akar, 'assets/pustaka', f)), f);
+});
