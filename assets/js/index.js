@@ -220,7 +220,7 @@ async function bukaBahas(x) {
   modal('modalBahas').show();
   try {
     const d = await API.panggil('pembahasan', denganToken({ result_id: x.result_id }));
-    w.replaceChildren(el('p', { class: 'mb-2' }, el('strong', { class: x.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, d.hasil.status_lulus), `. Selesai ${tanggal(d.hasil.waktu_selesai)}.`),
+    w.replaceChildren(el('p', { class: 'mb-2' }, el('strong', { class: d.hasil.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, d.hasil.status_lulus), `. Selesai ${tanggal(d.hasil.waktu_selesai)}.`),
       tabelNilai(d.hasil), d.soal.length ? '' : el('p', { class: 'kosong' }, 'Soal untuk tryout ini sudah tidak tersedia, sehingga pembahasannya tidak dapat ditampilkan.'), ...d.soal.map((s, i) => el('article', { class: 'bahas' },
       el('h3', { class: 'h6' }, `${s.kategori} nomor ${i + 1}: ${s.jawaban ? s.poin[s.jawaban] + ' poin' : 'tidak dijawab'}`),
       el('p', { class: 'teks' }, s.pertanyaan),

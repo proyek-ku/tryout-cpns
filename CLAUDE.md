@@ -40,7 +40,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 ## Aturan yang tidak boleh dilanggar
 
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
-2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`.
+2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`. Pengecualian: nominal pesanan `manual` diisi admin, karena itu catatan uang yang sudah diterima.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
 4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin, dan pesanan `metode` = `manual` langsung lunas lewat `adminPesananManual` dengan token admin karena uangnya sudah diterima. Status transaksi Midtrans tidak pernah bisa diubah dari admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.

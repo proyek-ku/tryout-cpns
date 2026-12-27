@@ -627,6 +627,7 @@ function ambilUser_(userId) {
 }
 
 function riwayat_(b, userId) {
+  ambilUser_(userId); // token member yang sudah dihapus admin
   var paket = petaPaket_();
   return tabel_('Results').semua().filter(function (r) { return r.user_id === userId; }).reverse().map(function (r) {
     return hasilPublik_(r, paket[r.package_id]);
@@ -634,6 +635,7 @@ function riwayat_(b, userId) {
 }
 
 function pembahasan_(b, userId) {
+  ambilUser_(userId);
   var r = tabel_('Results').cari('result_id', b.result_id);
   if (!r || r.user_id !== userId) gagal_('HASIL', 'Hasil ujian tidak ditemukan.');
   var jawaban = JSON.parse(r.jawaban_json || '{}');
@@ -830,6 +832,15 @@ function tokenUjian_(b) {
 // ADMIN
 // ============================================================================
 
+/** Hasil dari sebelum ada kolom KKM memakai passing paketnya. Sebelum passing itu berubah, nilainya dicatat di hasilnya. */
+function bekukanKkm_(lama, baru) {
+  if (['passing_twk', 'passing_tiu', 'passing_tkp'].every(function (k) { return angka_(lama[k]) === baru[k]; })) return;
+  var t = tabel_('Results'), kkm = kkm_({}, lama);
+  t.semua().forEach(function (r) {
+    if (r.package_id === lama.package_id && r.kkm_twk === '') t.ubah(r, { kkm_twk: kkm.TWK, kkm_tiu: kkm.TIU, kkm_tkp: kkm.TKP });
+  });
+}
+
 /** Paket yang belum dihapus admin. */
 function paketAda_(id) {
   var p = tabel_('Packages').cari('package_id', id);
@@ -898,6 +909,7 @@ function adminSimpanPaket_(b) {
     if (p.package_id) {
       var lama = paketAda_(p.package_id);
       if (!lama) gagal_('PAKET', 'Paket tidak ditemukan.');
+      bekukanKkm_(lama, data);
       t.ubah(lama, data);
       return { package_id: lama.package_id };
     }
@@ -1007,8 +1019,9 @@ function adminSimpanPromo_(b) {
   return denganKunci_(function () {
     setupDatabase(); // membuat tab Promos dan kolom promo di Transactions kalau belum ada
     var k = data.package_id && paketAda_(data.package_id);
-    if (data.package_id && (!k || k.tipe !== 'member')) gagal_('INPUT', 'Promo hanya untuk paket kuota member.');
     var t = tabel_('Promos'), lama = t.cari('kode', data.kode);
+    // Promo untuk paket yang kemudian dihapus tetap bisa disimpan, supaya bisa dinonaktifkan.
+    if (data.package_id && !(lama && lama.package_id === data.package_id) && (!k || k.tipe !== 'member')) gagal_('INPUT', 'Promo hanya untuk paket kuota member.');
     if (lama) t.ubah(lama, data);
     else { data.created_at = iso_(new Date()); t.tambah([data]); }
     return { kode: data.kode };
@@ -1140,7 +1153,9 @@ function adminUbahHasil_(b) {
   var skor = { TWK: bulat_(b.skor_twk, 'Nilai TWK', 0, 1000), TIU: bulat_(b.skor_tiu, 'Nilai TIU', 0, 1000), TKP: bulat_(b.skor_tkp, 'Nilai TKP', 0, 1000) };
   return denganKunci_(function () {
     var t = tabel_('Results'), r = cariWajib_(t, 'result_id', b.result_id, 'HASIL', 'Nilai tidak ditemukan.');
-    t.ubah(r, Object.assign({ nama: nama, diubah: iso_(new Date()) }, kolomNilai_(skor, kkmWajib_(r, petaPaket_()))));
+    var sama = KATEGORI.every(function (k) { return angka_(r['skor_' + k.toLowerCase()]) === skor[k]; });
+    // Ganti nama saja tidak dihitung sebagai nilai yang diubah tangan.
+    t.ubah(r, sama ? { nama: nama } : Object.assign({ nama: nama, diubah: iso_(new Date()) }, kolomNilai_(skor, kkmWajib_(r, petaPaket_()))));
     return { status_lulus: r.status_lulus, total_skor: angka_(r.total_skor) };
   });
 }

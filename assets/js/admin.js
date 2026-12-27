@@ -22,13 +22,21 @@ function pesanSalah(wadah, teks) {
   p.hidden = !teks;
 }
 async function jalankan(wadah, tombol, tunggu, aksi) {
-  const semula = tombol.textContent;
+  const semula = tombol.textContent, dialog = wadah.closest('.modal');
+  if (dialog) dialog.dataset.sibuk = '1';
   pesanSalah(wadah, '');
   tombol.disabled = true;
   tombol.textContent = tunggu;
   try { await aksi(); } catch (e) { pesanSalah(wadah, e.message); }
+  if (dialog) delete dialog.dataset.sibuk;
   tombol.disabled = false;
   tombol.textContent = semula;
+}
+/** Dialog tidak bisa ditutup selagi menyimpan, supaya jawaban server tidak mendarat di dialog lain. */
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('hide.bs.modal', e => { if (m.dataset.sibuk) e.preventDefault(); }));
+function tutup(id) {
+  delete $(id).dataset.sibuk;
+  modal(id).hide();
 }
 function kabar(teks) { $('kabar').textContent = teks || ''; $('kabar').hidden = !teks; }
 
@@ -46,7 +54,7 @@ $('formMasuk').onsubmit = e => {
 $('btnKeluar').onclick = () => keluar();
 function keluar(pesan) {
   try { sessionStorage.removeItem(KUNCI_TOKEN); } catch { /* mode privat */ }
-  document.querySelectorAll('.modal.show').forEach(m => bootstrap.Modal.getInstance(m).hide());
+  document.querySelectorAll('.modal.show').forEach(m => tutup(m.id));
   tampil(false);
   pesanSalah($('formMasuk'), pesan);
 }
@@ -73,6 +81,7 @@ const SEKALI_TAMPIL = 50, TANPA_CARI = 8;
  * Daftar panjang dengan pencarian, saringan, dan "Tampilkan lebih banyak". Dibuat sekali per tab, jadi kata pencarian
  * bertahan saat datanya dimuat ulang.
  * teks(o) = tulisan yang bisa dicari. saring = { label, pilihan(data): [[nilai, tulisan]], cocok(o, nilai) }.
+ * muat(ambil, pakai): pakai(data) hanya dipanggil untuk pemuatan terakhir, jadi jawaban yang terlambat diabaikan.
  * aksi dan batas = server hanya mengirim sejumlah data terbaru; kalau penuh, pencarian ikut dikirim ke server.
  */
 function buatDaftar(id, { kepala, baris, teks, cari, kosong, saring, aksi, batas = Infinity, setelah = () => {} }) {
@@ -93,7 +102,7 @@ function buatDaftar(id, { kepala, baris, teks, cari, kosong, saring, aksi, batas
   function gambar() {
     const ada = cocok(), menyaring = kata().length || (pilih && pilih.value);
     alat.hidden = !menyaring && (saring ? !data.length : data.length <= TANPA_CARI);
-    info.textContent = menyaring ? `${ada.length} ditemukan.` : data.length >= batas ? `${data.length} data terbaru. Pakai pencarian untuk data yang lebih lama.` : '';
+    info.textContent = menyaring ? `${ada.length} ditemukan${!dariServer && data.length >= batas ? ` di antara ${data.length} data terbaru. Ketik kata pencarian untuk mencari di semua data` : ''}.` : data.length >= batas ? `${data.length} data terbaru. Pakai pencarian untuk data yang lebih lama.` : '';
     wadah.replaceChildren(tabel(kepala, ada.slice(0, sebanyak).map(baris), menyaring ? 'Tidak ada yang cocok. Coba kata lain atau hapus saringannya.' : kosong));
     if (ada.length > sebanyak) wadah.append(el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: () => { sebanyak += SEKALI_TAMPIL; gambar(); } }, `Tampilkan lebih banyak (${ada.length - sebanyak} lagi)`));
     setelah(ada);
@@ -119,14 +128,17 @@ function buatDaftar(id, { kepala, baris, teks, cari, kosong, saring, aksi, batas
   return {
     nilaiSaring: () => pilih ? pilih.value : '',
     cocok, gambar,
-    async muat(ambil) {
+    async muat(ambil, pakai = () => {}) {
       const ini = ++keMuat;
+      data = []; // kalau gagal dimuat, data lama tidak boleh tampil lagi
+      dariServer = null;
       info.textContent = '';
       wadah.replaceChildren(el('p', { class: 'kosong' }, 'Memuat...'));
       try {
         const baru = await ambil();
         if (ini !== keMuat) return; // sudah dimuat ulang lagi, misalnya pindah kuis
         data = baru;
+        pakai(baru);
       } catch (e) {
         if (ini !== keMuat) return;
         wadah.replaceChildren(el('p', { class: 'kosong' }, e.message));
@@ -215,7 +227,7 @@ const DAFTAR = {
   hasil: buatDaftar('isiHasil', {
     kepala: ['Nama', 'Selesai', 'Kuis', 'TWK', 'TIU', 'TKP', 'Total', 'Hasil', ''], aksi: 'adminHasil', batas: 1000,
     cari: 'Nama peserta atau kuis', teks: r => [r.nama, r.nama_paket, r.status_lulus].join(' '), kosong: 'Belum ada peserta yang menyelesaikan ujian.',
-    saring: { label: 'Semua kuis', pilihan: data => [...new Map(data.filter(r => r.package_id).map(r => [r.package_id, r.nama_paket || r.package_id]))], cocok: (r, id) => r.package_id === id },
+    saring: { label: 'Semua kuis', pilihan: data => [...new Map([...paket.filter(p => p.tipe !== 'member'), ...data.filter(r => r.package_id)].map(x => [x.package_id, x.nama_paket || x.package_id]))], cocok: (r, id) => r.package_id === id },
     baris: r => [
       el('span', {}, el('strong', {}, r.nama), r.diubah && el('small', { class: 'd-block perhatian' }, 'Diubah admin ' + tanggal(r.diubah))), tanggal(r.waktu_selesai), r.nama_paket,
       ...bagianNilai(r).map(b => el('span', { class: b.tercapai === false ? 'gagal' : '' }, b.skor, b.kkm !== null && el('small', { class: 'd-block fw-normal text-nowrap' }, 'KKM ' + b.kkm))), r.total_skor,
@@ -259,15 +271,16 @@ const MUAT = {
     const id = $('soalPaket').value;
     $('jumlahSoal').textContent = id ? '' : BELUM_ADA_KUIS;
     terpilih.clear();
-    await DAFTAR.soal.muat(async () => {
-      soal = id ? await admin('adminSoal', { package_id: id }) : [];
-      return soal;
+    soal = [];
+    alatSoal();
+    await DAFTAR.soal.muat(async () => id ? admin('adminSoal', { package_id: id }) : [], baru => {
+      soal = baru;
+      if (soal.length) $('jumlahSoal').textContent = `${soal.length} soal: ${jumlahKategori(soal)}. Susunan SKD resmi: 30, 35, 45.`;
     });
-    if (id && soal.length) $('jumlahSoal').textContent = `${soal.length} soal: ${jumlahKategori(soal)}. Susunan SKD resmi: 30, 35, 45.`;
   },
   import: () => pratinjau(),
-  transaksi: () => DAFTAR.transaksi.muat(async () => {
-    const daftar = await admin('adminTransaksi'), menunggu = daftar.filter(perluDisetujui);
+  transaksi: () => DAFTAR.transaksi.muat(() => admin('adminTransaksi'), daftar => {
+    const menunggu = daftar.filter(perluDisetujui);
     document.querySelector('[data-muat=transaksi]').textContent = 'Transaksi' + (menunggu.length ? ` (${menunggu.length})` : '');
     $('isiMenunggu').hidden = !menunggu.length;
     $('isiMenunggu').replaceChildren(el('h2', { class: 'h4' }, 'Menunggu persetujuan kamu'),
@@ -276,7 +289,6 @@ const MUAT = {
         pembeli(t), tanggal(t.dikonfirmasi), paketTransaksi(t), el('strong', { class: 'nominal' }, rupiah(t.amount)),
         el('div', { class: 'd-flex gap-2' }, el('button', { type: 'button', class: 'btn btn-utama', onclick: () => putuskan(t, true) }, 'Setujui'), el('button', { type: 'button', class: 'btn btn-garis', onclick: () => putuskan(t, false) }, 'Tolak'))
       ])), el('h2', { class: 'h4 mt-5' }, 'Semua transaksi'));
-    return daftar;
   }),
   hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
   member: () => DAFTAR.member.muat(() => admin('adminMember'))
@@ -322,7 +334,7 @@ $('btnStandar').onclick = () => {
 function hapusPaket(p) {
   if (p.status === 'aktif') return kabar(`${p.nama_paket} masih aktif. Ubah statusnya menjadi Nonaktif dulu, baru bisa dihapus.`);
   const n = p.soal ? p.soal.TWK + p.soal.TIU + p.soal.TKP : 0;
-  tanyaHapus(`Hapus ${p.nama_paket}?`, p.tipe === 'member' ? 'Paket ini tidak bisa dibeli lagi. Kuota yang sudah dimiliki member tetap ada.' : `${n} soal di paket ini beserta gambarnya ikut terhapus, dan pembahasannya tidak bisa dibuka lagi.`,
+  tanyaHapus(`Hapus ${p.nama_paket}?`, p.tipe === 'member' ? 'Paket ini tidak bisa dibeli lagi. Kuota yang sudah dimiliki member tetap ada.' : `${n} soal di paket ini beserta gambarnya ikut terhapus, dan pembahasannya tidak bisa dibuka lagi.${p.tipe === 'guest' ? ' Tautan kuis yang belum dibuka peserta juga tidak berlaku lagi.' : ''}`,
     `${p.tipe === 'member' ? 'Transaksi' : 'Nilai peserta'} lama tetap tersimpan dengan nama paketnya. Paket yang dihapus tidak bisa dikembalikan.`, 'Hapus paket', async () => {
       await admin('adminHapusPaket', { package_id: p.package_id });
       kabar(`Paket ${p.nama_paket} dihapus.`);
@@ -350,7 +362,7 @@ $('formPaket').onsubmit = e => {
     }));
     if (sedangUbah) d.package_id = sedangUbah.package_id;
     await admin('adminSimpanPaket', { paket: d });
-    modal('modalPaket').hide();
+    tutup('modalPaket');
     kabar(`Paket ${d.nama_paket} tersimpan.`);
     MUAT.paket();
   });
@@ -383,7 +395,7 @@ $('formPromo').onsubmit = e => {
   const f = e.currentTarget;
   jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
     const r = await admin('adminSimpanPromo', { promo: Object.fromEntries(Object.keys(PROMO_BAWAAN).map(k => [k, f.elements[k].value])) });
-    modal('modalPromo').hide();
+    tutup('modalPromo');
     kabar(`Kode ${r.kode} tersimpan.`);
     MUAT.promo();
   });
@@ -446,7 +458,7 @@ $('formSoal').onsubmit = e => {
     if (kategori !== 'TKP') s.kunci = HURUF.find(h => o[h].poin === 5) || '';
     if (sedangUbah) await admin('adminUbahSoal', { question_id: sedangUbah.question_id, soal: s });
     else await admin('adminImportSoal', { package_id: $('soalPaket').value, soal: [s] });
-    modal('modalSoal').hide();
+    tutup('modalSoal');
     kabar('Soal tersimpan.');
     MUAT.soal();
   });
@@ -493,11 +505,11 @@ function tanyaHapus(judul, isi, catatan, tombol, aksi, aman = false) {
 }
 $('btnHapus').onclick = e => jalankan($('modalHapus'), e.currentTarget, 'Memproses...', async () => {
   await aksiHapus();
-  modal('modalHapus').hide();
+  tutup('modalHapus');
 });
 function hapusSoal(daftar) {
   const satu = daftar.length === 1;
-  tanyaHapus(satu ? 'Hapus soal ini?' : `Hapus ${daftar.length} soal?`, satu ? daftar[0].pertanyaan.slice(0, 200) : `Yang terhapus: ${jumlahKategori(daftar)}, beserta gambarnya.`,
+  tanyaHapus(satu ? 'Hapus soal ini?' : `Hapus ${daftar.length} soal?`, satu ? daftar[0].pertanyaan.slice(0, 200) : `Dari ${namaPaket(daftar[0].package_id)}: ${jumlahKategori(daftar)}, beserta gambarnya.`,
     'Soal yang dihapus tidak bisa dikembalikan. Nilai peserta tetap ada, tetapi nilai yang memuat soal ini tidak bisa dihitung ulang.', satu ? 'Hapus soal' : `Hapus ${daftar.length} soal`, async () => {
       const r = await admin('adminHapusSoal', satu ? { question_id: daftar[0].question_id } : { question_ids: daftar.map(q => q.question_id) });
       kabar(`${r.terhapus} soal dihapus.`);
@@ -741,7 +753,7 @@ function pasangForm(idForm, idModal, tab, simpan) {
     const f = e.currentTarget;
     jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
       const teks = await simpan(Object.fromEntries(new FormData(f)));
-      modal(idModal).hide();
+      tutup(idModal);
       kabar(teks);
       MUAT[tab]();
     });
@@ -803,7 +815,15 @@ function ketCalon() {
   const m = calonMember.find(x => x.user_id === $('mnMember').value);
   $('ketMnMember').textContent = m ? `Kuota sekarang ${m.kuota_tryout}.` : calonMember.length ? `${calonMember.length} member ditemukan.` : 'Member harus terdaftar dulu. Tambahkan di tab Member.';
 }
-$('mnCari').oninput = () => { clearTimeout(jedaCalon); jedaCalon = setTimeout(cariCalon, 400); };
+$('mnCari').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; // Enter mencari, bukan menyimpan
+$('mnCari').oninput = () => {
+  // Pilihan lama dilepas dulu, supaya pesanan tidak masuk ke hasil pencarian sebelumnya.
+  keCalon++;
+  $('mnMember').value = '';
+  $('ketMnMember').textContent = 'Mencari...';
+  clearTimeout(jedaCalon);
+  jedaCalon = setTimeout(cariCalon, 400);
+};
 $('mnMember').onchange = ketCalon;
 $('mnPaket').onchange = () => { $('mnJumlah').value = paket.find(p => p.package_id === $('mnPaket').value).harga; };
 pasangForm('formManual', 'modalManual', 'transaksi', async d => {

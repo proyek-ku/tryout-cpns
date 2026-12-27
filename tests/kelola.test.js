@@ -262,3 +262,28 @@ test('semua aksi kelola data ditolak tanpa token admin dan tidak mengubah apa pu
   }
   assert.equal(JSON.stringify(w.sheets), awal);
 });
+
+// ---------- temuan tinjauan ----------
+test('mengubah KKM paket membekukan KKM lama di hasil yang belum mencatatnya, jadi status dan KKM tetap cocok', () => {
+  const w = siap(); kerjakan(w);
+  const d = w.sheets.Results.d, kolom = d[0].indexOf('kkm_twk'); d[1].splice(kolom, 4, '', '', '', '');
+  aturPaket(w, 'UJIAN-01', { passing_twk: 5, passing_tiu: 5, passing_tkp: 3 });
+  const [r] = w.member('riwayat').data; assert.deepEqual([kkm(r), r.status_lulus], [[65, 80, 166], 'Tidak Lulus']);
+  assert.deepEqual(kkm(kerjakan(w)), [5, 5, 3]);
+});
+test('mengganti nama saja tidak menandai nilai sebagai diubah, jadi tetap ikut dihitung ulang', () => {
+  const w = siap(), h = kerjakan(w);
+  assert.ok(w.admin('adminUbahHasil', { result_id: h.result_id, nama: 'Sari Baru', skor_twk: 5, skor_tiu: 5, skor_tkp: 4 }).ok);
+  assert.deepEqual([hasil(w)[0].nama, hasil(w)[0].diubah], ['Sari Baru', '']);
+  assert.equal(w.admin('adminHitungUlang', { package_id: 'UJIAN-01' }).data.dihitung, 1);
+});
+test('token member yang akunnya dihapus tidak bisa lagi membuka riwayat dan pembahasan', () => {
+  const w = siap(), h = kerjakan(w); w.admin('adminHapusMember', { user_id: w.userId });
+  assert.equal(kode(w.member('riwayat')), 'LOGIN'); assert.equal(kode(w.member('pembahasan', { result_id: h.result_id })), 'LOGIN');
+});
+test('promo untuk paket yang sudah dihapus masih bisa dinonaktifkan', () => {
+  const w = siap(), simpan = x => w.admin('adminSimpanPromo', { promo: { kode: 'HEMAT', jenis: 'persen', besar: 10, package_id: 'MEMBER-1X', maks_pakai: 0, status: 'aktif', ...x } });
+  assert.ok(simpan().ok); aturPaket(w, 'MEMBER-1X', { status: 'nonaktif' }); w.admin('adminHapusPaket', { package_id: 'MEMBER-1X' });
+  assert.ok(simpan({ status: 'nonaktif' }).ok); assert.equal(w.admin('adminPromo').data[0].status, 'nonaktif');
+  assert.equal(kode(simpan({ kode: 'LAIN' })), 'INPUT');
+});
