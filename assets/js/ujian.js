@@ -99,10 +99,11 @@ function tampilSoal(i) {
   const alt = `Gambar soal ${i + 1}`;
   $('gambarSoal').replaceChildren(...(q.ada_gambar ? [gambarSoal(() => ambilGambar(q), alt)] : GAMBAR_SAH.test(q.gambar_url) ? [gambarSoal(q.gambar_url, alt)] : []));
   // Soal figural: pilihannya ada di gambar, jadi teks opsinya kosong.
-  $('opsiSoal').replaceChildren(...Object.entries(q.opsi).map(([h, teks]) =>
+  // h = huruf asli yang dikirim ke server. Kalau pilihannya dikocok, label di layar tetap A sampai E dari atas ke bawah.
+  $('opsiSoal').replaceChildren(...Object.entries(q.opsi).map(([h, teks], n) =>
     el('label', { class: 'pilihan' },
       el('input', { type: 'radio', class: 'visually-hidden', name: 'opsi', value: h, checked: jawaban()[q.question_id] === h, onchange: () => pilih(q, h) }),
-      el('span', { class: 'bulat' }, h), el('span', { class: 'teks' }, teks || `Gambar ${h}`))));
+      el('span', { class: 'bulat' }, 'ABCDE'[n]), el('span', { class: 'teks' }, teks || `Gambar ${h}`))));
   const lanjut = data.soal[i + 1];
   if (lanjut?.ada_gambar) ambilGambar(lanjut).catch(() => { /* dicoba lagi saat soalnya dibuka */ });
   $('btnSebelum').disabled = i === 0;

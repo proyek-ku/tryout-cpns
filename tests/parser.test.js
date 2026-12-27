@@ -62,6 +62,15 @@ test('Word susunan paket tryout: kunci, skor TKP, dan pembahasan diambil dari be
     judul('TIU'), b('3. TIU · Figural'), b('Kunci: Gambar C'), b('Diputar.'), judul('TKP'), b('4. TKP · Pelayanan'), b('Skor: A=1 · B=5 · C=3 · D=2 · E=4   (terbaik: B)'), b('Alasan empat.'), b('5. Skor 5: B. Skor: A = 3, B = 5, C = 4, D = 1, E = 2. Alasan lima.'), judul('Sumber Video'), b('Tautan')]);
   assert.equal(r.jenis, 'paket');
   assert.deepEqual(r.soal.map(s => [s.kategori, s.kunci, Object.values(s.poin).join(''), s.pembahasan, s.salah.length]), [['TWK', 'E', '', 'Alasan satu.', 0], ['TWK', 'D', '', 'Alasan dua.', 0], ['TIU', 'C', '', 'Diputar.', 0], ['TKP', '', '15324', 'Alasan empat.', 0], ['TKP', '', '35412', 'Alasan lima.', 0]]);
+  assert.deepEqual(r.soal.map(s => s.grup), ['Pilar Negara', 'Pilar Negara', 'Figural Serial', 'Pelayanan', '']);
   assert.equal(r.soal[1].pertanyaan, 'Perhatikan pernyataan berikut.\n1. Pertama\nManakah?'); assert.equal(r.soal[0].opsi.E, 'e');
 });
 test('Word tanpa susunan yang dikenali ditolak dengan penjelasan', () => { assert.throws(() => susunSoal([b('Surat undangan'), b('Dengan hormat')]), /tidak dikenali/); });
+test('GRUP berlaku sampai GRUP atau header berikutnya, dan terbaca dari Word maupun paket tryout', () => {
+  const satu = '\nSoal?\nA. a\nB. b\nC. c\nD. d\nE. e\nANSWER: A\n';
+  assert.deepEqual(parseSoal('[TWK]\nGRUP: Nasionalisme' + satu + satu + 'TOPIK: Integritas' + satu + '[TIU]' + satu).map(s => [s.kategori, s.grup, s.salah.length]), [['TWK', 'Nasionalisme', 0], ['TWK', 'Nasionalisme', 0], ['TWK', 'Integritas', 0], ['TIU', '', 0]]);
+  const w = baca([b('[TIU]'), b('Grup: Figural Serial'), b('Pola?'), g('', 'p.png'), b('ANSWER: C'), b('Dua?'), ...opsi('a', 'b', 'c', 'd', 'e'), b('ANSWER: A')]);
+  assert.deepEqual(w.soal.map(s => [s.grup, s.pertanyaan, s.salah.length]), [['Figural Serial', 'Pola?', 0], ['Figural Serial', 'Dua?', 0]]);
+  const { grupBaku } = require('../assets/js/baca-word.js');
+  for (const [k, dari, jadi] of [['TIU', 'Numerik – Untung Rugi', 'Numerik Soal Cerita'], ['TIU', 'Figural – Matriks 3×3 (versi teks)', 'Figural Matriks'], ['TIU', 'Verbal – Memperlemah Argumen', 'Verbal Analitis'], ['TIU', 'Numerik – Pola Bilangan Linear', 'Numerik Deret'], ['TWK', 'UUD 1945', 'Pilar Negara'], ['TKP', 'Jejaring Kerja', 'Jejaring Kerja'], ['TKP', '', '']]) assert.equal(grupBaku(k, dari), jadi, dari);
+});

@@ -1,20 +1,21 @@
 /**
  * Mengubah teks format [TWK]/[TIU]/[TKP] menjadi daftar soal.
- * Tiap soal: {kategori, pertanyaan, gambar_url, berkas, opsi:{A..E}, kunci, poin:{A..E}, pembahasan, baris, salah:[], catatan:[]}
+ * Tiap soal: {kategori, grup, pertanyaan, gambar_url, berkas, opsi:{A..E}, kunci, poin:{A..E}, pembahasan, baris, salah:[], catatan:[]}
  * GAMBAR: https://... mengisi gambar_url. GAMBAR: nama-berkas.png mengisi berkas, dicocokkan admin.js dengan berkas yang dipilih.
  * Soal bergambar boleh tanpa baris A sampai E, karena pilihannya ada di gambar.
  * "salah" harus diperbaiki sebelum disimpan, "catatan" hanya pengingat.
+ * GRUP: Nasionalisme memberi topik ke soal-soal sesudahnya, sampai ada GRUP atau header lain.
  * Satu header berlaku untuk soal-soal berikutnya sampai ada header baru.
  */
 function parseSoal(teks) {
   const baris = String(teks).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n');
   const HEADER = /^\[(TWK|TIU|TKP)\]$/i, OPSI = /^([A-E])\s*[.)]\s*(.*)$/i;
-  const KUNCI = /^(?:ANSWER|JAWABAN|KUNCI)\s*:\s*(.*)$/i, BAHAS = /^PEMBAHASAN\s*:\s*(.*)$/i, GAMBAR = /^GAMBAR\s*:\s*(.*)$/i;
+  const KUNCI = /^(?:ANSWER|JAWABAN|KUNCI)\s*:\s*(.*)$/i, BAHAS = /^PEMBAHASAN\s*:\s*(.*)$/i, GAMBAR = /^GAMBAR\s*:\s*(.*)$/i, GRUP = /^(?:GRUP|TOPIK)\s*:\s*(.*)$/i;
   const hasil = [];
-  let soal = null, kategori = null, isi = null, kosong = false;
+  let soal = null, kategori = null, grup = '', isi = null, kosong = false;
 
   const mulai = no => {
-    soal = { kategori, pertanyaan: '', gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: no, salah: [], catatan: [] };
+    soal = { kategori, grup, pertanyaan: '', gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: no, salah: [], catatan: [] };
     isi = 'pertanyaan';
     hasil.push(soal);
   };
@@ -32,10 +33,12 @@ function parseSoal(teks) {
     if (!b) { kosong = true; return; }
     if ((m = b.match(HEADER))) {
       kategori = m[1].toUpperCase();
+      grup = '';
       soal = null;
     } else if (!kategori) {
-      if (!hasil.length) hasil.push({ kategori: '', pertanyaan: b, gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: i + 1, salah: ['Belum ada header [TWK], [TIU], atau [TKP] di atas soal'], catatan: [] });
+      if (!hasil.length) hasil.push({ kategori: '', grup: '', pertanyaan: b, gambar_url: '', berkas: '', opsi: {}, kunci: '', poin: {}, pembahasan: '', baris: i + 1, salah: ['Belum ada header [TWK], [TIU], atau [TKP] di atas soal'], catatan: [] });
     } else {
+      if ((m = b.match(GRUP))) { grup = m[1].trim().slice(0, 60); soal = null; kosong = false; return; }
       const selesai = soal && (soal.kunci || isi === 'pembahasan' || (soal.kategori === 'TKP' && soal.opsi.E !== undefined && /\[\s*\d+\s*\]$/.test(soal.opsi.E)));
       if (soal && (m = b.match(KUNCI)) && isi !== 'pembahasan') { soal.kunci = m[1].trim().replace(/[.)]$/, '').toUpperCase(); isi = 'kunci'; }
       else if (soal && (m = b.match(BAHAS))) { soal.pembahasan = m[1]; isi = 'pembahasan'; }

@@ -108,6 +108,12 @@ KKM dicatat di setiap hasil saat ujian selesai, jadi mengubah paket tidak mengub
 
 Gambar yang diunggah dari panel admin disimpan privat di folder Drive "Gambar Soal Tryout CPNS". Folder dibuat otomatis saat gambar pertama diunggah, dan ID-nya dicatat di Script Property `FOLDER_GAMBAR_ID`. Jangan bagikan folder atau berkasnya. Peserta menerima gambar lewat server setelah token sesinya diperiksa. Kolom `gambar_url` berisi `drive:ID` untuk gambar ini, atau alamat `https://` untuk gambar lama. Gambar yang diganti atau soalnya dihapus dipindah ke sampah Drive.
 
+## Grup, kocok, dan latihan khusus
+
+- **Grup** adalah topik soal untuk admin, misalnya "Verbal Analogi". Diisi lewat baris `GRUP:` saat import, otomatis dari berkas paket tryout, atau dengan tombol **Atur grup** di tab Soal.
+- **Kocok** diatur per paket di tab Paket dan harga: soal TWK, TIU, TKP, dan pilihan jawaban, masing-masing terpisah.
+- **Salin ke kuis lain** membuat latihan khusus dari soal terpilih, misalnya semua soal satu grup. Kuis baru dibuat nonaktif.
+
 ## Import soal dari Word
 
 Di tab Import soal, unggah `.docx` atau `.txt`. Dua susunan dikenali:

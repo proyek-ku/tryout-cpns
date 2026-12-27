@@ -11,6 +11,22 @@
 const ABJAD = ['A', 'B', 'C', 'D', 'E'];
 const NAMA_BAGIAN = [['TWK', /wawasan kebangsaan|^twk\b/i], ['TIU', /intelegen|inteligen|^tiu\b/i], ['TKP', /karakteristik pribadi|^tkp\b/i]];
 
+/** Nama grup disamakan dengan kisi-kisi SKD, karena label di paket tryout jauh lebih rinci ("Numerik – Untung Rugi"). */
+function grupBaku(kategori, label) {
+  const t = String(label || '').replace(/\(versi teks\)/i, '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  if (kategori === 'TWK') return /pilar|pancasila|uud|nkri|bhinneka|sejarah/i.test(t) ? 'Pilar Negara' : t.slice(0, 60);
+  if (kategori !== 'TIU') return t.slice(0, 60);
+  if (/figural/i.test(t)) return 'Figural ' + (/analogi/i.test(t) ? 'Analogi' : /ketidaksamaan/i.test(t) ? 'Ketidaksamaan' : /matriks/i.test(t) ? 'Matriks' : 'Serial');
+  if (/analogi/i.test(t)) return 'Verbal Analogi';
+  if (/silogisme/i.test(t)) return 'Verbal Silogisme';
+  if (/verbal|analitis|argumen|simpulan/i.test(t)) return 'Verbal Analitis';
+  if (/deret|pola bilangan/i.test(t)) return 'Numerik Deret';
+  if (/perbandingan (kuantitatif|tiga)/i.test(t)) return 'Numerik Perbandingan Kuantitatif';
+  if (/pecahan|desimal|berhitung/i.test(t)) return 'Numerik Berhitung';
+  return /numerik|cerita/i.test(t) ? 'Numerik Soal Cerita' : t.slice(0, 60);
+}
+
 // ---------- menyusun teks (tidak memakai DOM, diuji di Node) ----------
 /** @return { teks, jumlah, jenis, gambar: [{ nama, bagian: [{ sumber, potong, label }] }], catatan: [] } */
 function susunSoal(baris) {
@@ -20,6 +36,7 @@ function susunSoal(baris) {
   const gambar = [], catatan = [];
   const teks = soal.map((s, i) => {
     const no = i + 1, isi = [`[${s.kategori}]`];
+    if (s.grup) isi.push('GRUP: ' + s.grup);
     if (s.gambar.length) {
       const nama = `word-${String(no).padStart(3, '0')}.png`;
       if (labeliPilihan(s)) catatan.push(`Soal ${no}: lima gambar terakhir diberi label A sampai E sesuai urutannya. Pastikan urutannya benar`);
@@ -45,7 +62,7 @@ const tambahGambar = (s, b, label) => { s.gambar.push(...b.gambar.map(g => ({ ..
 function dariAiken(baris) {
   const OPSI = /^([A-E])\s*[.)]/i, SELESAI = /^(ANSWER|JAWABAN|KUNCI|PEMBAHASAN)\s*:/i, HEADER = /^\[(TWK|TIU|TKP)\]$/i;
   const hasil = [];
-  let kategori = '', s = null, isi = '', jeda = false;
+  let kategori = '', grup = '', s = null, isi = '', jeda = false;
   // Word sering tanpa baris kosong antarsoal. Paragraf setelah pembahasan adalah soal baru kalau berikutnya ada pilihan A
   // dan tidak ada baris kosong lain yang lebih pantas menjadi pemisahnya.
   const soalBerikut = i => {
@@ -61,12 +78,15 @@ function dariAiken(baris) {
   baris.forEach((b, i) => {
     const t = b.teks.trim(), m = t.match(HEADER);
     if (!t && !b.gambar.length) { s && (s.bentuk ||= Boolean(b.bentuk)); jeda = true; return; }
-    if (m) { kategori = m[1].toUpperCase(); s = null; isi = ''; jeda = false; return; }
+    if (m) { kategori = m[1].toUpperCase(); grup = ''; s = null; isi = ''; jeda = false; return; }
     if (!kategori) { jeda = false; return; } // judul atau petunjuk di atas header pertama
+    const g = t.match(/^(?:GRUP|TOPIK)\s*:\s*(.*)$/i);
+    if (g) { grup = g[1].trim(); s = null; isi = ''; jeda = false; return; }
     const opsi = t.match(OPSI), tkpUsai = s && s.kategori === 'TKP' && isi === 'E' && /\[\s*\d+\s*\]$/.test(s.baris[s.baris.length - 1]);
     const usai = isi === 'kunci' || isi === 'bahas' || tkpUsai;
     if (!s || (usai && !SELESAI.test(t) && (isi !== 'bahas' || /^GAMBAR\s*:/i.test(t) || (b.gambar.length && jeda) || soalBerikut(i)))) {
       s = soalBaru(kategori);
+      s.grup = grup;
       hasil.push(s);
       isi = 'tanya';
     }
@@ -86,7 +106,7 @@ function dariAiken(baris) {
 
 function dariPaket(baris) {
   const soal = [], perNomor = {}, tabelKunci = {};
-  let tahap = '', kategori = '', s = null, isi = '', kini = null, terakhir = 0;
+  let tahap = '', kategori = '', s = null, isi = '', kini = null, terakhir = 0, subjudul = '';
   const berikutnya = i => baris.slice(i + 1).map(b => (b.nomor ? b.nomor + '. ' : '') + b.teks.trim()).find(Boolean) || '';
   baris.forEach((b, i) => {
     if (b.sel) {
@@ -99,24 +119,25 @@ function dariPaket(baris) {
     if (judul && /^(kunci|pembahasan)/i.test(t) && !/^kunci\s*:/i.test(t)) { if (soal.length) { tahap = 'kunci'; kini = null; terakhir = 0; } return; }
     if (judul && b.judul && tahap === 'kunci' && /^sumber/i.test(t)) { tahap = 'habis'; return; }
     const bagian = judul && tahap !== 'kunci' && tahap !== 'habis' && NAMA_BAGIAN.find(([, pola]) => pola.test(t));
-    if (bagian) { tahap = 'soal'; kategori = bagian[0]; s = null; isi = ''; return; }
+    if (bagian) { tahap = 'soal'; kategori = bagian[0]; s = null; isi = ''; subjudul = ''; return; }
 
     if (tahap === 'soal') {
       const no = t.match(/^(\d{1,3})\s*[.)]\s*([\s\S]*)$/), opsi = t.match(/^([A-E])\s*[.)]/);
       const lengkap = !s || isi === 'E' || s.gambar.length;
       if (no && lengkap && (Number(no[1]) === terakhir + 1 || !terakhir)) {
         s = perNomor[no[1]] = soalBaru(kategori);
+        s.grup = grupBaku(kategori, subjudul);
         soal.push(s);
         terakhir = Number(no[1]);
         isi = 'tanya';
         tambahGambar(s, b, '');
         if (no[2]) s.baris.push(no[2]);
-      } else if (!s || b.judul) return;
+      } else if (!s || b.judul) { if (/^\d/.test(berikutnya(i)) && t.length < 60) subjudul = t; return; }
       else if (opsi && opsi[1] === (isi === 'tanya' ? 'A' : ABJAD[ABJAD.indexOf(isi) + 1])) {
         isi = opsi[1];
         tambahGambar(s, b, b.gambar.length ? isi : '');
         s.baris.push(t);
-      } else if (isi === 'E' && !b.gambar.length && /^\d/.test(berikutnya(i))) return; // subjudul seperti "Pancasila"
+      } else if (isi === 'E' && !b.gambar.length && /^\d/.test(berikutnya(i))) { subjudul = t; return; } // subjudul seperti "Pancasila"
       else { tambahGambar(s, b, ABJAD.includes(isi) ? isi : ''); if (t) s.baris.push(t); }
     } else if (tahap === 'kunci') {
       const no = t.match(/^(\d{1,3})\s*[.)]\s*([\s\S]*)$/);
@@ -125,7 +146,8 @@ function dariPaket(baris) {
         kini = perNomor[no[1]];
         terakhir = Number(no[1]);
         kini.bahas = [];
-        if (/^(TWK|TIU|TKP)\b/i.test(no[2])) return; // "12. TIU · Analogi"
+        const topik = no[2].match(/^(?:TWK|TIU|TKP)\b\s*[·:–-]?\s*(.*)$/i); // "12. TIU · Analogi"
+        if (topik) { if (topik[1]) kini.grup = grupBaku(kini.kategori, topik[1]); return; }
         sisa = no[2];
         const k = kini.kategori !== 'TKP' && sisa.match(/^(?:kunci\s*:?\s*)?([A-E])(?:\s*[.)]\s*|$)([\s\S]*)$/i);
         if (k) { kini.kunci = k[1].toUpperCase(); if (k[2]) kini.bahas.push(k[2]); return; }
@@ -333,4 +355,4 @@ async function bacaBerkasSoal(berkas) {
   throw new Error(/\.doc$/i.test(berkas.name) ? 'Word lama (.doc) tidak bisa dibaca. Buka di Word, lalu Simpan Sebagai .docx.' : 'Pakai berkas Word (.docx) atau teks (.txt).');
 }
 
-if (typeof module !== 'undefined') module.exports = { susunSoal };
+if (typeof module !== 'undefined') module.exports = { susunSoal, grupBaku };

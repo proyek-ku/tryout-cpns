@@ -40,13 +40,15 @@ var KONFIG = {
 var SKEMA = {
   Users: ['user_id', 'nama', 'email', 'no_wa', 'password_hash', 'kuota_tryout', 'paket_aktif', 'created_at'],
   // Paket yang dihapus admin tetap ada sebagai baris berstatus "dihapus", supaya nama dan KKM-nya terbaca di data lama.
-  Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status'],
-  Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan'],
+  Packages: ['package_id', 'nama_paket', 'tipe', 'harga', 'jumlah_kuota', 'durasi_menit', 'passing_twk', 'passing_tiu', 'passing_tkp', 'status', 'kocok'],
+  // grup = topik soal untuk admin, misalnya "Nasionalisme". Tidak pernah dikirim ke peserta saat ujian.
+  Questions: ['question_id', 'package_id', 'kategori', 'pertanyaan', 'gambar_url', 'opsi_a', 'opsi_b', 'opsi_c', 'opsi_d', 'opsi_e', 'poin_a', 'poin_b', 'poin_c', 'poin_d', 'poin_e', 'pembahasan', 'grup'],
   Transactions: ['order_id', 'tipe', 'user_id', 'nama', 'email', 'no_wa', 'package_id', 'amount', 'status', 'snap_token', 'access_token', 'created_at', 'kode_promo', 'potongan', 'metode', 'dikonfirmasi'],
   // kkm_* = nilai ambang batas saat ujian selesai, kosong di hasil lama. diubah = waktu terakhir diubah tangan oleh admin.
   Results: ['result_id', 'order_id', 'user_id', 'nama', 'package_id', 'skor_twk', 'skor_tiu', 'skor_tkp', 'total_skor', 'status_lulus', 'jawaban_json', 'waktu_selesai', 'kkm_twk', 'kkm_tiu', 'kkm_tkp', 'diubah'],
+  // kocok = isi kolom kocok paketnya saat ujian dimulai, supaya urutan tidak berubah di tengah ujian.
   // Tambahan di luar spesifikasi: mencatat jam mulai di server supaya timer tidak bisa di-reset dari browser.
-  Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status'],
+  Sessions: ['access_token', 'order_id', 'user_id', 'nama', 'package_id', 'waktu_mulai', 'waktu_batas', 'status', 'kocok'],
   // metode_bayar qris/midtrans untuk paket member. qris dan qris_paket menyimpan jumlah pecahan gambarnya.
   // qris_paket_teks = isi kode QR dari gambar qris_paket, dipakai membuat QRIS bernominal. Kosong = gambarnya saja.
   Settings: ['kunci', 'nilai'],
@@ -65,6 +67,7 @@ var SKEMA = {
 var TIPE = ['guest', 'ujian', 'member'];
 var KATEGORI = ['TWK', 'TIU', 'TKP'];
 var HURUF = ['a', 'b', 'c', 'd', 'e'];
+var KOCOK = ['TWK', 'TIU', 'TKP', 'OPSI']; // yang boleh dikocok di satu paket: soal tiap bagian dan pilihan jawaban
 
 // ============================================================================
 // SETUP - jalankan sekali dari editor
@@ -167,6 +170,8 @@ var AKSI_ADMIN = {
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
   adminHapusSoal: adminHapusSoal_,
+  adminGrupSoal: adminGrupSoal_,
+  adminSalinSoal: adminSalinSoal_,
   adminGambarSoal: function (b) {
     var q = tabel_('Questions').cari('question_id', b.question_id);
     if (!q) gagal_('SOAL', 'Soal tidak ditemukan.');
@@ -801,10 +806,12 @@ function pembahasan_(b, userId) {
   ambilUser_(userId);
   var r = tabel_('Results').cari('result_id', b.result_id);
   if (!r || r.user_id !== userId) gagal_('HASIL', 'Hasil ujian tidak ditemukan.');
-  var jawaban = JSON.parse(r.jawaban_json || '{}');
+  var jawaban = JSON.parse(r.jawaban_json || '{}'), sesi = tabel_('Sessions').cari('order_id', r.order_id);
   return {
     hasil: hasilPublik_(r, petaPaket_()[r.package_id]),
-    soal: soalPaket_(r.package_id).map(function (q) {
+    // Nomor soal sama dengan saat ujian. Pilihan memakai huruf asli, karena pembahasannya bisa menyebut huruf itu.
+    opsi_dikocok: dikocok_(sesi, 'OPSI'),
+    soal: urutanUjian_(soalPaket_(r.package_id), sesi).map(function (q) {
       var o = soalTanpaKunci_(q);
       o.poin = {};
       HURUF.forEach(function (h) { o.poin[h.toUpperCase()] = angka_(q['poin_' + h]); });
@@ -848,6 +855,7 @@ function bukaSesi_(paket, s) {
   s.waktu_mulai = iso_(new Date(mulai));
   s.waktu_batas = iso_(new Date(mulai + angka_(paket.durasi_menit) * 60000));
   s.status = 'berjalan';
+  s.kocok = paket.kocok || '';
   tabel_('Sessions').tambah([s]);
   return s;
 }
@@ -877,7 +885,7 @@ function muatUjian_(b) {
     nama_paket: paket.nama_paket,
     waktu_batas: Date.parse(s.waktu_batas),
     waktu_server: Date.now(),
-    soal: soalPaket_(s.package_id).map(soalTanpaKunci_)
+    soal: urutanUjian_(soalPaket_(s.package_id), s).map(function (q) { return kocokOpsi_(soalTanpaKunci_(q), s); })
   };
 }
 
@@ -944,6 +952,45 @@ function soalPaket_(packageId) {
   }).sort(function (a, b) {
     return KATEGORI.indexOf(a.kategori) - KATEGORI.indexOf(b.kategori) || a._baris - b._baris;
   });
+}
+
+/** Bilangan tetap dari teks (FNV-1a lalu diaduk). Token sesi menjadi benihnya, jadi urutan sama setiap kali halaman dibuka ulang. */
+function bilangan_(teks) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < teks.length; i++) h = Math.imul(h ^ teks.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ h >>> 16, 0x85ebca6b);
+  h = Math.imul(h ^ h >>> 13, 0xc2b2ae35);
+  return (h ^ h >>> 16) >>> 0;
+}
+function dikocok_(sesi, apa) { return Boolean(sesi) && String(sesi.kocok || '').split(' ').indexOf(apa) >= 0; }
+
+/** Mengocok di dalam bagiannya saja: TWK tetap di depan, lalu TIU, lalu TKP. Bagian yang tidak dikocok memakai urutan admin. */
+function urutanUjian_(soal, sesi) {
+  var hasil = [];
+  KATEGORI.forEach(function (k) {
+    var bagian = soal.filter(function (q) { return q.kategori === k; });
+    if (dikocok_(sesi, k)) {
+      bagian = bagian.map(function (q) { return { q: q, n: bilangan_(sesi.access_token + q.question_id) }; })
+        .sort(function (a, b) { return a.n - b.n; }).map(function (x) { return x.q; });
+    }
+    hasil = hasil.concat(bagian);
+  });
+  return hasil;
+}
+
+/**
+ * Yang berubah hanya urutan kunci di o.opsi. Hurufnya tetap huruf asli, dan itu yang dikirim balik sebagai jawaban, jadi
+ * penilaian tidak ikut berubah. Layar ujian memberi label A sampai E menurut urutan. Tidak dikocok: pilihan di dalam
+ * gambar, dan pilihan yang menyebut pilihan lain seperti "Semua benar" atau "A dan B".
+ */
+function kocokOpsi_(o, sesi) {
+  var huruf = Object.keys(o.opsi), merujuk = /^(semua|seluruh|tidak ada)\b.*\b(benar|salah|tepat|atas)\b|\b[A-E]\s*(,|dan|atau|&)\s*[A-E]\b|di atas (benar|salah)/i;
+  if (!dikocok_(sesi, 'OPSI') || huruf.some(function (h) { return !o.opsi[h] || merujuk.test(o.opsi[h]); })) return o;
+  var baru = {};
+  huruf.map(function (h) { return { h: h, n: bilangan_(sesi.access_token + o.question_id + h) }; })
+    .sort(function (a, b) { return a.n - b.n; }).forEach(function (x) { baru[x.h] = o.opsi[x.h]; });
+  o.opsi = baru;
+  return o;
 }
 
 /** Gambar di Drive tidak dikirim di sini. Browser mengambilnya per soal lewat gambarSoal atau gambarPembahasan. */
@@ -1078,6 +1125,8 @@ function adminSimpanPaket_(b) {
     passing_tkp: bulat_(p.passing_tkp, 'Passing TKP', 0, 1000),
     status: pilih_(p.status, ['aktif', 'nonaktif'], 'Status')
   };
+  // Halaman admin versi lama tidak mengirim kocok: pengaturan yang ada dipertahankan.
+  if (p.kocok !== undefined) data.kocok = tipe === 'member' ? '' : KOCOK.filter(function (k) { return [].concat(p.kocok).indexOf(k) >= 0; }).join(' ');
   return denganKunci_(function () {
     var t = tabel_('Packages');
     if (p.package_id) {
@@ -1519,6 +1568,35 @@ function adminUbahSoal_(b) {
 }
 
 /** b.question_ids untuk beberapa soal sekaligus, atau b.question_id untuk satu soal. */
+/** b.daftar = [{ question_id, grup }], atau b.question_ids dengan satu b.grup. Grup kosong menghapus grupnya. */
+function adminGrupSoal_(b) {
+  var daftar = b.daftar || (Array.isArray(b.question_ids) ? b.question_ids.map(function (id) { return { question_id: id, grup: b.grup }; }) : null), peta = {};
+  if (!Array.isArray(daftar) || !daftar.length) gagal_('INPUT', 'Pilih soal yang akan diatur.');
+  daftar.forEach(function (x) { peta[String(x.question_id)] = teks_(x.grup, 'Grup', 0, 60); });
+  var n = denganKunci_(function () {
+    return tabel_('Questions').ubahKolom('grup', function (q) { return punya_(peta, q.question_id) ? peta[q.question_id] : q.grup; });
+  });
+  return { diubah: n };
+}
+
+/** Salinan berdiri sendiri. Berkas gambarnya dipakai bersama, dan baru dibuang kalau tidak ada lagi soal yang memakainya. */
+function adminSalinSoal_(b) {
+  var pilih = {};
+  if (!Array.isArray(b.question_ids) || !b.question_ids.length) gagal_('INPUT', 'Pilih soal yang akan disalin.');
+  if (b.question_ids.length > KONFIG.MAKS_IMPORT) gagal_('INPUT', 'Maksimal ' + KONFIG.MAKS_IMPORT + ' soal sekali salin.');
+  b.question_ids.forEach(function (id) { pilih[String(id)] = true; });
+  return denganKunci_(function () {
+    var paket = paketAda_(b.package_id), t = tabel_('Questions');
+    if (!paket || paket.tipe === 'member') gagal_('PAKET', 'Kuis tujuan tidak ditemukan.');
+    var baris = t.semua().filter(function (q) { return punya_(pilih, q.question_id); }).map(function (q) {
+      return Object.assign(bersih_(q), { question_id: 'Q' + acak_(12), package_id: paket.package_id });
+    });
+    if (!baris.length) gagal_('SOAL', 'Soal tidak ditemukan.');
+    t.tambah(baris);
+    return { tersalin: baris.length };
+  });
+}
+
 function adminHapusSoal_(b) {
   var daftar = b.question_ids === undefined ? [b.question_id] : b.question_ids, buang = {}, gambar = [];
   if (!Array.isArray(daftar) || !daftar.length) gagal_('INPUT', 'Pilih soal yang akan dihapus.');
@@ -1550,6 +1628,7 @@ function soalKeBaris_(s, adaGambarLama) {
     gambar_url: teks_(s.gambar_url, 'URL gambar', 0, 1000),
     pembahasan: teks_(s.pembahasan, 'Pembahasan', 0, 10000)
   };
+  if (s.grup !== undefined) r.grup = teks_(s.grup, 'Grup', 0, 60);
   // Hanya https dari browser. "drive:ID" hanya ditulis server, supaya browser tidak bisa menunjuk berkas Drive lain.
   if (r.gambar_url && !/^https:\/\//i.test(r.gambar_url)) gagal_('INPUT', 'URL gambar harus diawali https://');
   if (gambar) r.gambar_url = '';
@@ -1681,6 +1760,20 @@ function tabel_(nama) {
       sheet.getRange(o._baris, 1, 1, kolom.length).setValues([baris(o)]);
     },
     hapus: function (o) { sheet.deleteRow(o._baris); },
+    /** Menulis satu kolom sekaligus. nilai(o) = isi barunya. Harus di dalam denganKunci_. @return jumlah baris yang berubah */
+    ubahKolom: function (k, nilai) {
+      var n = sheet.getLastRow() - 1, letak = kolom.indexOf(k) + 1, berubah = 0;
+      if (n < 1) return 0;
+      var isi = sheet.getRange(2, letak, n, 1).getValues().map(function (x) { return [sel_(x[0] === '' ? '' : String(x[0]))]; });
+      semua().forEach(function (o) {
+        var baru = nilai(o);
+        if (baru === o[k]) return;
+        isi[o._baris - 2] = [sel_(baru)];
+        berubah++;
+      });
+      if (berubah) sheet.getRange(2, letak, n, 1).setValues(isi);
+      return berubah;
+    },
     /** Menyisakan baris yang lolos simpan(o) dengan sekali tulis, jauh lebih cepat dari hapus() berulang. @return jumlah terhapus */
     saring: function (simpan) {
       var data = semua(), tetap = data.filter(simpan), n = sheet.getLastRow() - 1;

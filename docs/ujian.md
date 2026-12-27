@@ -22,6 +22,7 @@ Buat `ujian.html` dan `assets/js/ujian.js`. Pakai `config.js`, `api.js`, dan `st
 - Tombol kembali Android menutup panel atau dialog yang terbuka. Kalau tidak ada yang terbuka, muncul pertanyaan sebelum keluar. Chrome Android melewati pertanyaan itu kalau layar belum disentuh sejak kembali terakhir ditekan, jadi jangan mengandalkannya untuk menyimpan jawaban.
 - `gambar_url` hanya ditampilkan kalau diawali `https://`.
 - `ada_gambar: true` berarti gambar disimpan di Google Drive. Ambil per soal dengan `API.panggil('gambarSoal', { access_token, question_id })`, yang mengembalikan `{ gambar }` berupa data URL. Hanya berlaku selama ujian berjalan dan hanya untuk soal di paket sesi itu.
+- Urutan `soal` dan urutan kunci di `opsi` bisa dikocok per sesi. Tampilkan pilihan menurut urutan kuncinya dengan label A sampai E dari atas ke bawah, tetapi kirim kunci aslinya sebagai jawaban.
 - Soal figural: teks opsi kosong, tampilkan "Gambar A" sampai "Gambar E".
 
 ## Timer dan simpan otomatis

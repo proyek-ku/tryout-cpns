@@ -6,17 +6,17 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Admin Tryout CPNS</title>
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=15" type="image/svg+xml">
+<link rel="icon" href="assets/img/logo.svg?v=16" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=15" rel="stylesheet">
+<link href="assets/css/style.css?v=16" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=15#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
+    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=16#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
     <div class="d-flex gap-2"><a class="btn btn-garis" href="./">Lihat website</a><button id="btnKeluar" class="btn btn-garis" type="button" hidden>Keluar</button></div>
   </div>
 </header>
@@ -58,7 +58,7 @@
           <button class="btn btn-utama" type="button" id="btnSoalBaru">Tambah satu soal</button>
         </div>
         <p id="jumlahSoal"></p>
-        <div class="pilih-soal" id="alatSoal" hidden><button class="btn btn-garis" type="button" id="btnPilihSoal"></button><button class="btn btn-outline-danger" type="button" id="btnHapusSoal" disabled></button></div>
+        <div class="pilih-soal" id="alatSoal" hidden><button class="btn btn-garis" type="button" id="btnPilihSoal"></button><button class="btn btn-garis" type="button" id="btnGrupSoal" disabled>Atur grup</button><button class="btn btn-garis" type="button" id="btnSalinSoal" disabled>Salin ke kuis lain</button><button class="btn btn-outline-danger" type="button" id="btnHapusSoal" disabled></button></div>
         <div id="isiSoal"></div>
       </section>
       <section class="tab-pane" id="tImport" role="tabpanel">
@@ -99,6 +99,11 @@ C. Pilihan ketiga [1]
 D. Pilihan keempat [4]
 E. Pilihan kelima [2]
 PEMBAHASAN: Alasannya.</pre>
+              <h3 class="h6">Grup atau topik (opsional)</h3>
+              <pre>[TWK]
+GRUP: Nasionalisme
+Pertanyaan?</pre>
+              <p>Berlaku untuk soal-soal sesudahnya sampai ada GRUP atau header baru.</p>
               <p>TKP tidak memakai ANSWER. Header cukup ditulis sekali, lalu berlaku untuk soal berikutnya sampai ada header baru. Berkas dengan susunan paket tryout (soal bernomor, kunci dan pembahasan di belakang) juga bisa langsung diunggah.</p>
             </details>
             <div class="d-flex justify-content-between"><label class="form-label" for="importTeks">Atau tempel soal di sini</label><button class="btn btn-link p-0" type="button" id="btnContoh">Isi contoh format</button></div>
@@ -183,6 +188,17 @@ PEMBAHASAN: Alasannya.</pre>
       <div class="col-4" data-untuk="soal"><label class="form-label" for="pTwk">KKM TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
       <div class="col-4" data-untuk="soal"><label class="form-label" for="pTiu">KKM TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
       <div class="col-4" data-untuk="soal"><label class="form-label" for="pTkp">KKM TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-12" data-untuk="soal"><fieldset class="kocok">
+        <legend class="form-label">Kocok saat ujian dimulai</legend>
+        <div class="kocok-pilihan">
+          <label><input class="form-check-input" type="checkbox" value="TWK">Soal TWK</label>
+          <label><input class="form-check-input" type="checkbox" value="TIU">Soal TIU</label>
+          <label><input class="form-check-input" type="checkbox" value="TKP">Soal TKP</label>
+          <label><input class="form-check-input" type="checkbox" value="OPSI">Pilihan A sampai E</label>
+        </div>
+        <button class="btn btn-link p-0" type="button" id="btnKocokSemua">Centang semua</button>
+        <div class="form-text">Tiap peserta mendapat urutan berbeda. Soal hanya dikocok di dalam bagiannya: TWK tetap di depan, lalu TIU, lalu TKP. Pilihan di dalam gambar tidak dikocok. Ujian yang sedang berjalan tidak berubah.</div>
+      </fieldset></div>
       <div class="col-12" data-untuk="soal"><button class="btn btn-garis" type="button" id="btnStandar">Isi sesuai standar SKD</button><div class="form-text" id="ketStandar" role="status"></div><ul class="peringatan" id="peringatanPaket" role="status"></ul></div>
     </div><p class="salah" role="alert" hidden></p></div>
     <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan paket</button></div>
@@ -210,6 +226,7 @@ PEMBAHASAN: Alasannya.</pre>
     <div class="modal-header"><h2 class="modal-title h4" id="judulSoal"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
     <div class="modal-body">
       <div class="mb-3"><label class="form-label" for="sKategori">Kategori</label><select class="form-select" id="sKategori"><option>TWK</option><option>TIU</option><option>TKP</option></select></div>
+      <div class="mb-3"><label class="form-label" for="sGrup">Grup atau topik (opsional)</label><input class="form-control" id="sGrup" list="daftarGrup" maxlength="60" autocomplete="off" placeholder="Misalnya Nasionalisme"></div>
       <div class="mb-3"><label class="form-label" for="sTanya">Pertanyaan</label><textarea class="form-control" id="sTanya" rows="4"></textarea></div>
       <div class="mb-3">
         <span class="form-label d-block" id="labelGambar">Gambar soal (opsional)</span>
@@ -288,6 +305,31 @@ PEMBAHASAN: Alasannya.</pre>
   </form></div>
 </div>
 
+<datalist id="daftarGrup"></datalist>
+<div class="modal fade" id="modalGrup" tabindex="-1" aria-labelledby="judulGrup" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formGrup" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulGrup"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body"><label class="form-label" for="gNama">Nama grup</label><input class="form-control" id="gNama" list="daftarGrup" maxlength="60" autocomplete="off" aria-describedby="ketGrup"><div class="form-text" id="ketGrup">Ketik nama baru atau pilih yang sudah ada. Kosongkan untuk menghapus grupnya. Peserta tidak melihat grup.</div><p class="salah" role="alert" hidden></p></div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan grup</button></div>
+  </form></div>
+</div>
+
+<div class="modal fade" id="modalSalin" tabindex="-1" aria-labelledby="judulSalin" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" id="formSalin" novalidate>
+    <div class="modal-header"><h2 class="modal-title h4" id="judulSalin"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body">
+      <p id="ketSalin"></p>
+      <label class="form-label" for="cTujuan">Salin ke</label><select class="form-select mb-3" id="cTujuan"></select>
+      <div id="cBaru" class="row g-3">
+        <div class="col-12"><label class="form-label" for="cNama">Nama kuis baru</label><input class="form-control" id="cNama" maxlength="100" autocomplete="off"></div>
+        <div class="col-12"><label class="form-label" for="cTipe">Jenis</label><select class="form-select" id="cTipe"><option value="ujian">Ujian khusus member</option><option value="guest">Kuis gratis (tamu)</option></select><div class="form-text">Durasi dan KKM dihitung sebanding dengan standar SKD. Kuisnya dibuat nonaktif, jadi bisa kamu periksa dulu sebelum diaktifkan di tab Paket dan harga.</div></div>
+      </div>
+      <p class="salah" role="alert" hidden></p>
+    </div>
+    <div class="modal-footer"><button class="btn btn-utama" type="submit">Salin soal</button></div>
+  </form></div>
+</div>
+
 <div class="modal fade" id="modalHapus" tabindex="-1" aria-labelledby="judulHapus" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
     <div class="modal-header"><h2 class="modal-title h4" id="judulHapus">Hapus soal ini?</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
@@ -297,11 +339,11 @@ PEMBAHASAN: Alasannya.</pre>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=15"></script>
-<script src="assets/js/api.js?v=15"></script>
-<script src="assets/js/parser-aiken.js?v=15"></script>
-<script src="assets/js/baca-word.js?v=15"></script>
-<script src="assets/js/kkm.js?v=15"></script>
-<script src="assets/js/admin.js?v=15"></script>
+<script src="assets/js/config.js?v=16"></script>
+<script src="assets/js/api.js?v=16"></script>
+<script src="assets/js/parser-aiken.js?v=16"></script>
+<script src="assets/js/baca-word.js?v=16"></script>
+<script src="assets/js/kkm.js?v=16"></script>
+<script src="assets/js/admin.js?v=16"></script>
 </body>
 </html>

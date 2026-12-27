@@ -287,3 +287,71 @@ test('promo untuk paket yang sudah dihapus masih bisa dinonaktifkan', () => {
   assert.ok(simpan({ status: 'nonaktif' }).ok); assert.equal(w.admin('adminPromo').data[0].status, 'nonaktif');
   assert.equal(kode(simpan({ kode: 'LAIN' })), 'INPUT');
 });
+
+// ---------- kocok, grup, dan salin soal ----------
+const banyak = n => Array.from({ length: n }, (_, i) => ['TWK', 'TIU'].map(kategori => ({ kategori, grup: i % 2 ? 'Ganjil' : 'Genap', pertanyaan: `${kategori} ${i}`, opsi: { A: 'v' + i, B: 'w', C: 'x', D: 'y', E: 'z' }, kunci: 'C' }))).flat()
+  .concat(Array.from({ length: n }, (_, i) => ({ kategori: 'TKP', pertanyaan: 'TKP ' + i, opsi, poin: { A: 1, B: 2, C: 3, D: 4, E: 5 } })));
+const muat = (w, access_token) => w.post({ action: 'muatUjian', access_token }).data.soal;
+const judul = (soal, k) => soal.filter(q => q.kategori === k).map(q => q.pertanyaan).join();
+function kuisBanyak(kocok) {
+  const w = siap(), { package_id } = w.admin('adminSimpanPaket', { paket: { nama_paket: 'Kuis Kocok', tipe: 'ujian', harga: 0, jumlah_kuota: 1, durasi_menit: 30, passing_twk: 5, passing_tiu: 5, passing_tkp: 5, status: 'aktif', kocok } }).data;
+  assert.ok(w.admin('adminImportSoal', { package_id, soal: banyak(12) }).ok); isiKuota(w, 9);
+  return { w, package_id };
+}
+test('kocok: hanya bagian yang dicentang, di dalam bagiannya, berbeda tiap ujian, dan tetap saat dibuka ulang', () => {
+  const { w, package_id } = kuisBanyak(['TKP', 'TWK', 'NGAWUR']); assert.equal(paket(w, package_id).kocok, 'TWK TKP');
+  const asli = w.admin('adminSoal', { package_id }).data, a = mulai(w, package_id).data.access_token, satu = muat(w, a);
+  assert.deepEqual(satu.map(q => q.kategori), asli.map(q => q.kategori)); assert.deepEqual(muat(w, a), satu);
+  assert.notEqual(judul(satu, 'TWK'), judul(asli, 'TWK')); assert.notEqual(judul(satu, 'TKP'), judul(asli, 'TKP')); assert.equal(judul(satu, 'TIU'), judul(asli, 'TIU'));
+  assert.deepEqual(satu.map(q => q.question_id).sort(), asli.map(q => q.question_id).sort());
+  for (const q of satu) { assert.equal(Object.keys(q.opsi).join(''), 'ABCDE'); assert.ok(!('grup' in q)); }
+  aturPaket(w, package_id, { kocok: [] }); assert.deepEqual(muat(w, a), satu); // ujian yang berjalan tidak berubah
+  aturPaket(w, package_id, { kocok: ['TWK'] }); w.post({ action: 'selesaiUjian', access_token: a, jawaban: {} });
+  assert.notEqual(judul(muat(w, mulai(w, package_id).data.access_token), 'TWK'), judul(satu, 'TWK'));
+});
+test('kocok pilihan: huruf asli tetap dipakai, nilai dan pembahasan tidak berubah', () => {
+  const { w, package_id } = kuisBanyak(['TIU', 'OPSI']), access_token = mulai(w, package_id).data.access_token, soal = muat(w, access_token);
+  const asli = Object.fromEntries(w.admin('adminSoal', { package_id }).data.map(q => [q.question_id, q]));
+  assert.ok(new Set(soal.map(q => Object.keys(q.opsi).join(''))).size > 10);
+  for (const q of soal) for (const [h, teks] of Object.entries(q.opsi)) assert.equal(teks, asli[q.question_id]['opsi_' + h.toLowerCase()]);
+  const r = w.post({ action: 'selesaiUjian', access_token, jawaban: Object.fromEntries(soal.map(q => [q.question_id, q.kategori === 'TKP' ? 'E' : 'C'])) }).data;
+  assert.deepEqual([r.skor_twk, r.skor_tiu, r.skor_tkp], [60, 60, 60]);
+  const d = w.member('pembahasan', { result_id: r.result_id }).data; assert.equal(d.opsi_dikocok, true);
+  assert.deepEqual(d.soal.map(q => q.question_id), soal.map(q => q.question_id)); assert.ok(d.soal.every(q => Object.keys(q.opsi).join('') === 'ABCDE'));
+});
+test('kocok pilihan: gambar dan pilihan yang menyebut pilihan lain tidak dikocok', () => {
+  const w = siap(), q = o => ({ question_id: 'Q1', opsi: { A: 'satu', B: 'dua', C: 'tiga', D: 'empat', E: 'lima', ...o } });
+  const urut = o => new Set(Array.from({ length: 30 }, (_, i) => Object.keys(w.ctx.kocokOpsi_(q(o), { access_token: 't' + i, kocok: 'OPSI' }).opsi).join(''))).size;
+  assert.ok(urut({}) > 15); assert.ok(urut({ E: 'Semua pegawai ikut rapat' }) > 15); assert.ok(urut({ A: 'Kelompok A menang' }) > 15);
+  for (const E of ['Semua benar', 'Semua jawaban di atas benar', 'Tidak ada yang benar', 'A dan C', 'Jawaban B, D benar', '']) assert.equal(urut({ E }), 1, E);
+});
+test('kocok: kuis tamu ikut dikocok, admin versi lama tidak menghapus pengaturannya, database lama tetap jalan', () => {
+  const w = siap(); aturPaket(w, 'KUIS-01', { kocok: ['TWK', 'OPSI'] });
+  const { kocok, ...lama } = paket(w, 'KUIS-01'); assert.equal(kocok, 'TWK OPSI');
+  assert.ok(w.admin('adminSimpanPaket', { paket: lama }).ok); assert.equal(paket(w, 'KUIS-01').kocok, 'TWK OPSI');
+  const { access_token } = w.post({ action: 'checkoutGuest', package_id: 'KUIS-01', nama: 'Budi', no_wa: '081234567890' }).data; assert.equal(muat(w, access_token).length, 3); assert.equal(w.baris('Sessions')[0].kocok, 'TWK OPSI');
+  for (const [tab, kolom] of [['Packages', 'kocok'], ['Questions', 'grup'], ['Sessions', 'kocok']]) { const d = w.sheets[tab].d; assert.equal(d[0].at(-1), kolom); w.sheets[tab].d = d.map(b => b.slice(0, d[0].length - 1)); }
+  assert.equal(muat(w, access_token).length, 3); assert.equal(paket(w, 'KUIS-01').kocok, '');
+  w.ctx.setupDatabase(); assert.equal(w.sheets.Questions.d[0].at(-1), 'grup');
+});
+test('grup: satu, banyak, dan dari daftar; soal lain tidak berubah', () => {
+  const { w, package_id } = kuisBanyak([]), ambil = () => w.admin('adminSoal', { package_id }).data, soal = ambil(), sebelum = JSON.stringify(ambil().map(({ grup, ...q }) => q));
+  assert.equal(soal.filter(q => q.grup === 'Ganjil').length, 12);
+  const id = soal.filter(q => q.kategori === 'TKP').map(q => q.question_id);
+  assert.deepEqual(w.admin('adminGrupSoal', { question_ids: id, grup: ' 1/2 Profesionalisme ' }).data, { diubah: 12 }); assert.equal(ambil().filter(q => q.grup === '1/2 Profesionalisme').length, 12);
+  assert.deepEqual(w.admin('adminGrupSoal', { daftar: [{ question_id: id[0], grup: 'TIK' }, { question_id: id[1], grup: '' }] }).data, { diubah: 2 });
+  assert.deepEqual(ambil().filter(q => q.kategori === 'TKP').slice(0, 3).map(q => q.grup), ['TIK', '', '1/2 Profesionalisme']); assert.equal(JSON.stringify(ambil().map(({ grup, ...q }) => q)), sebelum);
+  assert.equal(kode(w.admin('adminGrupSoal', { question_ids: [], grup: 'x' })), 'INPUT'); assert.equal(kode(w.member('adminGrupSoal', { question_ids: id, grup: 'x' })), 'LOGIN');
+  const { grup, ...isi } = { ...TWK, pertanyaan: 'Diubah' }; assert.ok(w.admin('adminUbahSoal', { question_id: soal[1].question_id, soal: isi }).ok); assert.equal(ambil()[1].grup, 'Ganjil'); // admin versi lama
+});
+test('salin soal: berdiri sendiri, gambarnya dipakai bersama sampai soal terakhir dihapus', () => {
+  const w = siap(), soal = () => w.admin('adminSoal', { package_id: 'KUIS-01' }).data;
+  assert.ok(w.admin('adminImportSoal', { package_id: 'UJIAN-01', soal: [{ ...TIU, pertanyaan: 'Pola?', grup: 'Figural', gambar: PNG }] }).ok);
+  const asal = w.admin('adminSoal', { package_id: 'UJIAN-01' }).data.find(q => q.grup === 'Figural'), berkas = () => Object.values(w.drive.berkas).find(f => /^soal-/.test(f.name)).trashed;
+  assert.deepEqual(w.admin('adminSalinSoal', { question_ids: [asal.question_id], package_id: 'KUIS-01' }).data, { tersalin: 1 });
+  const salin = soal().find(q => q.grup === 'Figural'); assert.notEqual(salin.question_id, asal.question_id);
+  assert.deepEqual({ ...salin, question_id: 0, package_id: 0 }, { ...asal, question_id: 0, package_id: 0 });
+  w.admin('adminHapusSoal', { question_id: asal.question_id }); assert.ok(!berkas()); w.admin('adminHapusSoal', { question_id: salin.question_id }); assert.ok(berkas());
+  for (const package_id of ['MEMBER-1X', 'TIDAK-ADA']) assert.equal(kode(w.admin('adminSalinSoal', { question_ids: [soal()[0].question_id], package_id })), 'PAKET');
+  assert.equal(kode(w.admin('adminSalinSoal', { question_ids: ['x'], package_id: 'KUIS-01' })), 'SOAL'); assert.equal(kode(w.member('adminSalinSoal', { question_ids: ['x'], package_id: 'KUIS-01' })), 'LOGIN');
+});

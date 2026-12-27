@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=15#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=16#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
@@ -82,8 +82,9 @@ function gambarSoal(sumber, alt) {
   return kotak;
 }
 /** Nilai tiap bagian. kkm dan tercapai = null kalau server versi lama belum mengirim KKM. */
-function bagianNilai(h) {
-  return ['TWK', 'TIU', 'TKP'].map(nama => {
+function bagianNilai(h, soal) {
+  // Latihan khusus bisa hanya berisi satu bagian. Bagian tanpa soal tidak ditampilkan.
+  return ['TWK', 'TIU', 'TKP'].filter(n => !soal || soal[n] || h['skor_' + n.toLowerCase()] || h['kkm_' + n.toLowerCase()]).map(nama => {
     const k = nama.toLowerCase(), skor = h['skor_' + k], kkm = h['kkm_' + k] ?? null;
     return { nama, skor, kkm, tercapai: kkm === null ? null : skor >= kkm };
   });
@@ -100,7 +101,7 @@ function kurangBerapa(b) {
  * ringkas = tiga kolom untuk daftar riwayat.
  */
 function grafikNilai(h, soal, ringkas = false) {
-  return el('ul', { class: 'grafik' + (ringkas ? ' ringkas' : '') }, ...bagianNilai(h).map(b => {
+  return el('ul', { class: 'grafik' + (ringkas ? ' ringkas' : '') }, ...bagianNilai(h, soal).map(b => {
     const maks = nilaiMaks(soal, b.nama), skala = Math.max(maks || 1.25 * Math.max(b.skor, b.kkm || 0), b.skor, b.kkm || 0, 1);
     const persen = n => (100 * n / skala).toFixed(1) + '%', warna = b.tercapai === null ? '' : b.tercapai ? 'lulus' : 'gagal';
     const ket = b.tercapai === null ? '' : b.tercapai ? 'Tercapai' : 'Belum tercapai';
@@ -110,7 +111,7 @@ function grafikNilai(h, soal, ringkas = false) {
       b.kkm !== null && el('p', { class: 'grafik-kkm' }, 'KKM ' + b.kkm, ringkas ? el('span', { class: warna }, b.tercapai ? ' ✓' : ' ✗', el('span', { class: 'visually-hidden' }, ' ' + ket)) : !b.tercapai && '. ' + kurangBerapa(b)));
   }));
 }
-const KET_KKM = 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM ketiga bagian tercapai.';
+const KET_KKM = 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM setiap bagian tercapai.';
 /** Hasil lengkap: status, total, lalu batang tiap bagian. Dipakai layar hasil dan pembahasan. */
 function kartuHasil(h, soal) {
   const lulus = h.status_lulus === 'Lulus', maks = soal && 5 * (soal.TWK + soal.TIU + soal.TKP);

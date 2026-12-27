@@ -50,9 +50,9 @@ function gambarPaket() {
     angka: siap(p) ? p.jumlah_soal : '-', satuan: 'soal', judul: p.nama_paket, ket: siap(p) ? `Waktu ${p.durasi_menit} menit` : 'Soal sedang kami siapkan', harga: 'Gratis',
     tombol: el('button', { type: 'button', class: 'btn btn-utama', disabled: !siap(p), onclick: () => bukaTamu(p) }, siap(p) ? 'Kerjakan' : 'Segera hadir')
   })), 'Saat ini belum ada kuis yang dibuka.');
-  const isiUjian = p => `${p.jumlah_soal} soal dalam ${p.durasi_menit} menit`, seragam = ujian.every(p => isiUjian(p) === isiUjian(ujian[0]));
-  $('isiMember').textContent = !adaSoal ? '' : seragam && ujian.length > 1
-    ? `Tersedia ${ujian.length} tryout dengan soal berbeda, masing-masing ${isiUjian(ujian[0])}.`
+  const isiUjian = p => `${p.jumlah_soal} soal dalam ${p.durasi_menit} menit`, penuh = ujian.filter(p => !latihanKhusus(p)), khusus = ujian.length - penuh.length;
+  $('isiMember').textContent = !adaSoal ? '' : penuh.length > 1 && penuh.every(p => isiUjian(p) === isiUjian(penuh[0]))
+    ? `Tersedia ${penuh.length} tryout dengan soal berbeda, masing-masing ${isiUjian(penuh[0])}.${khusus ? ` Kuota juga dapat digunakan untuk ${khusus} latihan khusus.` : ''}`
     : 'Tryout yang dapat Anda kerjakan: ' + ujian.map(p => `${p.nama_paket} (${isiUjian(p)})`).join('; ') + '.';
   $('formPromo').hidden = !adaSoal;
   const dijual = paket.filter(p => p.tipe === 'member').sort((a, b) => a.jumlah_kuota - b.jumlah_kuota);
@@ -76,19 +76,25 @@ function statusTryout(p) {
   const h = hasilTryout(p);
   return !h.length ? 'baru' : h.some(x => x.status_lulus === 'Lulus') ? 'lulus' : 'belum';
 }
+const latihanKhusus = p => Boolean(p.soal) && ['TWK', 'TIU', 'TKP'].some(k => !p.soal[k]);
 /** Seperti daftar nomor di layar ujian: satu petak satu tryout, rinciannya tampil di sebelahnya. */
 function gambarTryout() {
   // Kuis lama yang sudah dimulai member tetap muncul sampai waktunya habis.
   const daftar = paket.filter(p => siap(p) && (p.tipe === 'ujian' || berjalan(p)));
-  const nomor = daftar.map(p => (p.nama_paket.match(/(\d+)\s*$/) || [])[1]), pakaiNama = nomor.every(Boolean) && new Set(nomor).size === nomor.length;
+  // Latihan khusus hanya berisi sebagian dari TWK, TIU, dan TKP. Tampil dengan namanya, terpisah dari petak nomor.
+  const penuh = daftar.filter(p => !latihanKhusus(p)), latihan = daftar.filter(latihanKhusus);
+  const nomor = penuh.map(p => (p.nama_paket.match(/(\d+)\s*$/) || [])[1]), pakaiNama = nomor.every(Boolean) && new Set(nomor).size === nomor.length;
   if (!dipilihSendiri || !daftar.some(p => p.package_id === tryoutDipilih)) {
-    tryoutDipilih = (daftar.find(berjalan) || daftar.find(p => statusTryout(p) === 'baru') || daftar[0] || {}).package_id;
+    tryoutDipilih = (daftar.find(berjalan) || penuh.find(p => statusTryout(p) === 'baru') || daftar[0] || {}).package_id;
   }
-  $('petakTryout').replaceChildren(...daftar.map((p, i) => {
+  const petak = (wadah, isi, kelas, tulisan) => $(wadah).replaceChildren(...isi.map((p, i) => {
     const s = statusTryout(p), dipilih = p.package_id === tryoutDipilih;
-    return el('button', { type: 'button', class: 'nomor ' + STATUS_TRYOUT[s][0], 'aria-pressed': String(dipilih), 'aria-label': `${p.nama_paket}, ${STATUS_TRYOUT[s][1]}`,
-      onclick: () => { tryoutDipilih = p.package_id; dipilihSendiri = true; gambarTryout(); $('petakTryout').children[i].focus(); } }, pakaiNama ? nomor[i] : i + 1);
+    return el('button', { type: 'button', class: kelas + STATUS_TRYOUT[s][0], 'aria-pressed': String(dipilih), 'aria-label': `${p.nama_paket}, ${STATUS_TRYOUT[s][1]}`,
+      onclick: () => { tryoutDipilih = p.package_id; dipilihSendiri = true; gambarTryout(); $(wadah).children[i].focus(); } }, tulisan(p, i));
   }));
+  petak('petakTryout', penuh, 'nomor ', (p, i) => pakaiNama ? nomor[i] : i + 1);
+  petak('petakLatihan', latihan, 'nomor ', p => p.nama_paket);
+  $('kotakLatihan').hidden = !latihan.length;
   $('ketTryout').replaceChildren(...Object.values(STATUS_TRYOUT).map(([warna, teks]) => el('li', {}, el('span', { class: 'nomor contoh ' + warna, 'aria-hidden': 'true' }), teks)));
   $('ketTryout').hidden = !daftar.length;
   const p = daftar.find(x => x.package_id === tryoutDipilih);
@@ -268,6 +274,7 @@ async function bukaBahas(x) {
     const d = await API.panggil('pembahasan', denganToken({ result_id: x.result_id }));
     const n = k => d.soal.filter(s => s.kategori === k).length, jumlah = { TWK: n('TWK'), TIU: n('TIU'), TKP: n('TKP') };
     w.replaceChildren(kartuHasil(d.hasil, d.soal.length ? jumlah : null),
+      d.opsi_dikocok ? el('p', {}, 'Pilihan jawaban diacak saat ujian, sehingga huruf A sampai E di sini dapat berbeda dari yang Anda lihat. Jawaban Anda tetap ditandai.') : '',
       d.soal.length ? saringBahas(d.soal.map((s, i) => ({ s, artikel: artikelBahas(x, s, i) })))
         : el('p', { class: 'kosong' }, 'Soal untuk tryout ini sudah tidak tersedia, sehingga pembahasannya tidak dapat ditampilkan.'));
   } catch (e) {
