@@ -5,7 +5,9 @@ const KUNCI_TOKEN = 'tryout.admin'; // sessionStorage: hilang saat tab ditutup
 const JENIS = { guest: 'Kuis gratis (tamu)', ujian: 'Ujian khusus member', member: 'Paket kuota (member)' };
 let paket = [], soal = [], sedangUbah = null, hasilParse = [];
 let gambarBaru; // form soal: undefined = gambar tidak diubah, '' = dihapus, data URL = gambar baru
-let berkasImport = {}; // nama berkas huruf kecil -> { data } atau { salah }
+let berkasImport = {}; // gambar yang dipilih admin. Nama berkas huruf kecil -> { data } atau { salah }
+let gambarWord = {}; // sama, tetapi dari dalam berkas Word yang diunggah
+const gambarImport = nama => gambarWord[nama.toLowerCase()] || berkasImport[nama.toLowerCase()];
 
 const token = () => { try { return sessionStorage.getItem(KUNCI_TOKEN); } catch { return null; } };
 async function admin(aksi, data) {
@@ -282,7 +284,7 @@ const MUAT = {
       if (soal.length) $('jumlahSoal').textContent = `${soal.length} soal: ${jumlahKategori(soal)}. Susunan SKD resmi: 30, 35, 45.`;
     });
   },
-  import: () => pratinjau(),
+  import: () => { pratinjau(); soalSudahAda(); },
   transaksi: () => DAFTAR.transaksi.muat(() => admin('adminTransaksi'), daftar => {
     const menunggu = daftar.filter(perluDisetujui);
     document.querySelector('[data-muat=transaksi]').textContent = 'Transaksi' + (menunggu.length ? ` (${menunggu.length})` : '');
@@ -576,7 +578,7 @@ $('importTeks').oninput = () => { clearTimeout(jeda); jeda = setTimeout(pratinja
 function pratinjau() {
   hasilParse = parseSoal($('importTeks').value);
   for (const s of hasilParse.filter(x => x.berkas)) {
-    const g = berkasImport[s.berkas.toLowerCase()];
+    const g = gambarImport(s.berkas);
     if (!g) s.salah.push(`Berkas "${s.berkas}" belum dipilih`);
     else if (g.salah) s.salah.push(`Berkas "${s.berkas}": ${g.salah}`);
   }
@@ -587,7 +589,7 @@ function pratinjau() {
   $('ringkasImport').textContent = !n ? 'Pratinjau soal muncul di sini.' : salah ? `${n} soal terbaca, ${salah} perlu diperbaiki.` : `${n} soal siap disimpan.`;
   $('pratinjau').replaceChildren(...hasilParse.map((s, i) => el('article', { class: 'pra' + (s.salah.length ? ' ada-salah' : '') },
     el('p', { class: 'teks' }, el('strong', {}, `${i + 1}. ${s.kategori || 'Tanpa kategori'}: `), s.pertanyaan || '(kosong)'),
-    s.berkas && berkasImport[s.berkas.toLowerCase()]?.data && el('img', { class: 'gambar-pratinjau', src: berkasImport[s.berkas.toLowerCase()].data, alt: 'Gambar ' + s.berkas }),
+    s.berkas && gambarImport(s.berkas)?.data && el('img', { class: 'gambar-pratinjau', src: gambarImport(s.berkas).data, alt: 'Gambar ' + s.berkas }),
     el('ol', { type: 'A' }, ...HURUF.filter(h => s.opsi[h] !== undefined).map(h => el('li', { value: HURUF.indexOf(h) + 1, class: h === s.kunci ? 'kunci' : null }, (s.opsi[h] || 'Gambar ' + h) + (s.poin[h] !== undefined ? ` (${s.poin[h]} poin)` : '') + (h === s.kunci ? ' (kunci)' : '')))),
     s.pembahasan && el('p', { class: 'teks' }, 'Pembahasan: ' + s.pembahasan),
     ...s.salah.map(x => el('p', { class: 'masalah' }, `${x}. Soal ini mulai di baris ${s.baris}.`)),
@@ -601,19 +603,63 @@ $('btnImport').onclick = async e => {
     const r = await admin('adminImportSoal', {
       package_id: $('importPaket').value,
       soal: hasilParse.map(({ kategori, pertanyaan, gambar_url, berkas, opsi, kunci, poin, pembahasan }) =>
-        ({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan, gambar: berkas ? berkasImport[berkas.toLowerCase()].data : undefined }))
+        ({ kategori, pertanyaan, gambar_url, opsi, kunci, poin, pembahasan, gambar: berkas ? gambarImport(berkas).data : undefined }))
     });
     $('importTeks').value = '';
     $('importBerkas').value = '';
+    $('importWord').value = '';
     berkasImport = {};
-    $('ringkasBerkas').textContent = '';
+    gambarWord = {};
+    teksWord = '';
+    $('ringkasBerkas').textContent = $('ringkasWord').textContent = '';
+    catatanWord([]);
     pratinjau();
+    paket = await admin('adminPaket').catch(() => paket); // jumlah soal di peringatan ikut benar
+    soalSudahAda();
     kabar(`${r.tersimpan} soal tersimpan di ${nama}.`);
   } catch (err) {
     pratinjau();
     $('salahImport').textContent = err.message;
     $('salahImport').hidden = false;
   }
+};
+
+/** Import selalu menambah, jadi admin diingatkan kalau kuisnya sudah berisi. */
+function soalSudahAda() {
+  const p = paket.find(x => x.package_id === $('importPaket').value), n = p ? p.soal.TWK + p.soal.TIU + p.soal.TKP : 0;
+  $('importSudah').hidden = !n;
+  $('importSudah').textContent = `Kuis ini sudah berisi ${n} soal. Soal yang diimport ditambahkan, bukan menggantikan.`;
+}
+$('importPaket').addEventListener('change', soalSudahAda);
+let teksWord = ''; // isi kotak yang terakhir berasal dari berkas, untuk tahu apakah ada ketikan admin yang akan tertimpa
+function catatanWord(daftar) {
+  $('catatanWord').hidden = !daftar.length;
+  $('catatanWord').replaceChildren(...daftar.map(x => el('li', {}, x + '.')));
+}
+async function muatBerkasSoal(berkas) {
+  $('ringkasWord').textContent = `Membaca ${berkas.name}...`;
+  catatanWord([]);
+  try {
+    const r = await bacaBerkasSoal(berkas), siap = {};
+    for (const [i, g] of r.gambar.entries()) {
+      $('ringkasWord').textContent = `Menyiapkan gambar ${i + 1} dari ${r.gambar.length}...`;
+      try { siap[g.nama] = { data: await siapkanGambar(await r.siapkan(g.bagian), MAKS_GAMBAR, FORMAT_SOAL) }; } catch (e) { siap[g.nama] = { salah: e.message }; }
+    }
+    gambarWord = siap;
+    $('importTeks').value = teksWord = r.teks;
+    pratinjau();
+    $('ringkasWord').textContent = `${berkas.name}: ${hasilParse.length} soal terbaca (${jumlahKategori(hasilParse)})${r.gambar.length ? `, ${r.gambar.length} soal bergambar` : ''}. Periksa pratinjaunya, lalu tekan Simpan.`;
+    catatanWord(r.catatan);
+  } catch (e) {
+    $('ringkasWord').textContent = e.message;
+  }
+}
+$('importWord').onchange = e => {
+  const berkas = e.target.files[0], isi = $('importTeks').value.trim();
+  e.target.value = ''; // berkas yang sama bisa dipilih lagi setelah diperbaiki
+  if (!berkas) return;
+  if (isi && isi !== teksWord.trim()) tanyaHapus('Ganti isi kotak soal?', 'Kotak soal berisi tulisan yang belum disimpan.', `Isinya diganti dengan soal dari ${berkas.name}.`, 'Ganti', () => { muatBerkasSoal(berkas); });
+  else muatBerkasSoal(berkas);
 };
 
 /** Semua berkas yang dipilih disiapkan dulu, lalu pratinjau mencocokkannya dengan baris GAMBAR:. */

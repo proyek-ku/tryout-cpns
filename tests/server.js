@@ -10,7 +10,7 @@ if (!process.env.TANPA_SOAL) for (const package_id of ['KUIS-01', 'UJIAN-01']) w
   { kategori: 'TWK', pertanyaan: 'Contoh TWK <img src=x onerror=window.kena=1>', opsi, kunci: 'B', pembahasan: 'Penjelasan TWK' },
   { kategori: 'TIU', pertanyaan: 'Contoh TIU', opsi, kunci: 'C', pembahasan: 'Penjelasan TIU' },
   { kategori: 'TKP', pertanyaan: 'Contoh TKP', opsi, poin: { A: 3, B: 5, C: 1, D: 4, E: 2 }, pembahasan: '' }] });
-const jenis = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const jenis = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const server = module.exports = http.createServer((q, s) => {
   const u = new URL(q.url, 'http://x');
   if (u.pathname === '/exec') {

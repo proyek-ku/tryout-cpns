@@ -279,6 +279,10 @@ button.pilihan:hover { background: var(--kabut); }
 .nominal { font-size: 1.2rem; white-space: nowrap; }
 .bersih { max-width: 40rem; margin-top: 2.5rem; padding-top: 1.5rem; border-top: 2px solid var(--tinta); }
 textarea.teks-import { min-height: 28rem; font-size: 1rem; }
+.panduan summary { min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--biru); cursor: pointer; }
+.panduan summary::before { content: '+'; width: 1.25rem; }
+.panduan[open] summary::before { content: '\2212'; }
+.panduan pre { padding: .75rem 1rem; background: var(--kabut); white-space: pre-wrap; font-size: .95rem; }
 .pra { padding: .9rem 0; border-top: 1px solid var(--garis); }
 .pra.ada-salah { border-left: 4px solid var(--merah); padding-left: 1rem; }
 .pra p { margin: 0; }

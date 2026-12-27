@@ -21,6 +21,7 @@ tryout-cpns/
 │       ├── ujian.js
 │       ├── admin.js
 │       ├── kkm.js          KKM standar SKD dan peringatan paket
+│       ├── baca-word.js    membaca soal dan gambar dari Word (.docx) atau .txt
 │       └── parser-aiken.js parser format [TWK]/[TIU]/[TKP]
 ├── CLAUDE.md               catatan untuk Claude Code
 ├── docs/                   spesifikasi
@@ -107,7 +108,16 @@ KKM dicatat di setiap hasil saat ujian selesai, jadi mengubah paket tidak mengub
 
 Gambar yang diunggah dari panel admin disimpan privat di folder Drive "Gambar Soal Tryout CPNS". Folder dibuat otomatis saat gambar pertama diunggah, dan ID-nya dicatat di Script Property `FOLDER_GAMBAR_ID`. Jangan bagikan folder atau berkasnya. Peserta menerima gambar lewat server setelah token sesinya diperiksa. Kolom `gambar_url` berisi `drive:ID` untuk gambar ini, atau alamat `https://` untuk gambar lama. Gambar yang diganti atau soalnya dihapus dipindah ke sampah Drive.
 
-Import massal soal figural: tulis baris `GAMBAR: nama-berkas.png`, lalu pilih berkasnya di tab Import soal. Baris A sampai E boleh tidak ditulis karena pilihannya ada di gambar.
+## Import soal dari Word
+
+Di tab Import soal, unggah `.docx` atau `.txt`. Dua susunan dikenali:
+
+- **Format Aiken**: header `[TWK]`, `[TIU]`, atau `[TKP]`, pilihan A sampai E, lalu `ANSWER:` (TWK dan TIU) atau nilai `[1]` sampai `[5]` di akhir tiap pilihan (TKP), dan `PEMBAHASAN:`. Contohnya di `assets/contoh/contoh-soal.docx`.
+- **Paket tryout**: soal bernomor per bagian, kunci dan pembahasan di belakang.
+
+Gambar di dalam Word ikut terbaca, termasuk pilihan yang masing-masing berupa gambar: semuanya disatukan menjadi satu gambar soal berlabel A sampai E. Bentuk, SmartArt, dan gambar EMF/WMF tidak bisa dibaca, jadi ubah dulu menjadi PNG. Berkasnya dibaca di browser dan tidak diunggah ke mana pun. Yang disimpan hanya soal di pratinjau, dan soal selalu ditambahkan, tidak menggantikan yang lama.
+
+Tanpa Word, soal figural bisa ditempel sebagai teks: tulis baris `GAMBAR: nama-berkas.png`, lalu pilih berkasnya di tab Import soal. Baris A sampai E boleh tidak ditulis karena pilihannya ada di gambar.
 
 ## Setelah mengubah Code.gs
 

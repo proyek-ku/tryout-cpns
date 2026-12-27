@@ -36,6 +36,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
 - [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Belum dicoba dengan uang sungguhan.
 - [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Belum dicoba dengan notifikasi DANA asli, jadi kata-kata di `uangMasuk_` mungkin perlu disesuaikan.
+- [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -69,6 +70,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - `adminPesananManual` memakai `ref` per formulir supaya kirim ulang tidak menambah kuota dua kali.
 - `KUNCI_HP` dibuat dari tab Pembayaran, disimpan di Script Properties, dan hanya dikirim ke browser sekali. Kiriman HP berupa teks biasa berawalan `KABAR-HP`, bukan JSON, karena isi notifikasi bisa memuat tanda kutip. Notifikasi yang meragukan hanya dicatat, jangan dilonggarkan: pengirim uang bisa menulis nominal palsu di catatan transfernya.
 - QRIS bernominal: browser admin membaca isi QR dari gambarnya (`bacaQr`, jsQR), server menyimpannya sebagai `qris_paket_teks`, lalu `qrisBernominal_` menyisipkan `amount` pesanan dan menghitung ulang CRC. Merchant dan tujuan uang tidak boleh berubah. Kalau isi QR tidak terbaca atau pustakanya gagal dimuat, gambar QRIS biasa tetap dipakai dan pembeli mengetik nominalnya.
+- `baca-word.js` mengubah Word menjadi teks format `[TWK]`/`[TIU]`/`[TKP]` lalu menyerahkannya ke `parser-aiken.js`. Aturan format cukup diubah di parser. `susunSoal` tidak memakai DOM supaya bisa diuji di Node; pembacaan `.docx` hanya bisa diuji di browser. Pangkat dan indeks harus menjadi karakter (x²), potongan gambar Word (`srcRect`) harus diterapkan karena gambar aslinya bisa memuat jawaban. Berkas soal milik Andre jangan masuk repo, contohnya dibuat khusus.
 - jsQR dan qrcode-generator dimuat dari CDN hanya saat dibutuhkan lewat `muatSkrip()`, lengkap dengan hash `integrity`. Ganti hash-nya kalau versinya diganti.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
