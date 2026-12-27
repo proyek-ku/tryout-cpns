@@ -76,7 +76,7 @@ QRIS statis tidak punya webhook. Sebagai gantinya, HP Android yang menerima noti
 
    ```
    KABAR-HP <kunci>
-   <judul notifikasi> <isi notifikasi>
+   {not_title} {notification}
    ```
 
 3. Tekan **Periksa sambungan** di panel admin.

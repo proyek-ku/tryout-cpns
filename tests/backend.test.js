@@ -483,7 +483,24 @@ test('riwayat pembelian: hanya milik sendiri, terbaru di depan, dan token bayar 
   let r = beliku(); assert.deepEqual(r.map(x => [x.nama_paket, x.metode, x.status, x.jumlah_kuota]), [['Paket 5x Tryout', 'qris', 'pending', 5], ['Sekali Ujian', 'midtrans', 'pending', 1]]);
   assert.deepEqual([r[0].order_id, r[0].snap_token, r[0].harga, r[0].amount, r[0].potongan, r[0].kode_promo], [q.order_id, q.snap_token, 54000, q.amount, 6000, 'HEMAT10']); assert.equal(r[1].snap_token, m.snap_token);
   putuskan(w, q.order_id); [r] = beliku(); assert.equal(r.status, 'paid'); assert.ok(!('snap_token' in r)); for (const k of ['email', 'no_wa', 'user_id', 'access_token']) assert.ok(!(k in r), k);
-  w.geser = 25 * 3600e3; assert.equal(beliku()[1].status, 'expire'); assert.ok(!('snap_token' in beliku()[1]));
+  w.geser = 25 * 3600e3; assert.deepEqual(beliku().map(x => x.order_id), [q.order_id]); // yang tidak dibayar 24 jam hilang
+});
+test('pesanan tidak dibayar: hilang dari member dan admin setelah 24 jam, barisnya dihapus setelah 7 hari', () => {
+  const w = siap(); w.member = member(w); const m = beli(w).data; aturBayar(w); const kunci = kunciHp(w), a = beli(w).data, b = beli(w, { package_id: 'MEMBER-5X' }).data; konfirmasi(w, b.order_id);
+  const c = beli(w, { package_id: 'MEMBER-10X' }).data; putuskan(w, c.order_id); tamu(w);
+  const masuk = () => w.post({ action: 'login', email: 'sari@mail.com', password: 'password1' }).data.token;
+  const punyaku = () => w.post({ action: 'riwayatBeli', token: masuk() }).data.map(x => x.order_id).sort(), diAdmin = () => { delete w.cache.bersih_pesanan; return w.post({ action: 'adminTransaksi', token: adminBaru(w) }).data.filter(x => x.tipe === 'member').map(x => x.order_id).sort(); };
+  assert.equal(punyaku().length, 4); assert.equal(diAdmin().length, 4);
+  w.geser = 25 * 3600e3; const sisa = [b.order_id, c.order_id].sort(); assert.deepEqual(punyaku(), sisa); assert.deepEqual(diAdmin(), sisa); assert.equal(w.baris('Transactions').length, 5);
+  assert.equal(kabarHp(w, kunci, `Pembayaran Masuk ${rp(a.amount)} diterima di TOKO UJI`).isi, 'lunas'); assert.ok(punyaku().includes(a.order_id)); // telat masuk tetap dikenali
+  w.geser = 8 * 86400e3; assert.equal(diAdmin().length, 3); assert.ok(!w.baris('Transactions').some(x => x.order_id === m.order_id)); assert.equal(w.baris('Transactions').length, 4); // tamu, lunas, dan yang menunggu admin tetap ada
+});
+test('batalkan pesanan: hanya milik sendiri yang belum dikonfirmasi, dan tagihan yang tetap dibayar masih menambah kuota', () => {
+  const w = siap(); w.member = member(w); const batal = (order_id, token = w.member) => w.post({ action: 'batalPesanan', token, order_id }), m = beli(w).data; aturBayar(w); const q = beli(w, { package_id: 'MEMBER-5X' }).data;
+  assert.equal(kode(batal(m.order_id, orangLain(w))), 'TRANSAKSI'); assert.equal(kode(w.post({ action: 'batalPesanan', order_id: m.order_id })), 'LOGIN');
+  assert.equal(batal(m.order_id).data.status, 'expire'); assert.deepEqual(w.post({ action: 'riwayatBeli', token: w.member }).data.map(x => x.order_id), [q.order_id]);
+  konfirmasi(w, q.order_id); assert.equal(kode(batal(q.order_id)), 'TRANSAKSI'); putuskan(w, q.order_id); assert.equal(batal(q.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
+  w.post(notif(m.order_id, 15000)); assert.equal(kuota(w), 6);
 });
 // ---------- ACC otomatis dari notifikasi HP ----------
 const rp = n => 'Rp' + String(n).replace(/\B(?=(\d{3})+$)/g, '.');
@@ -505,6 +522,20 @@ test('ACC otomatis: nominal yang sama persis melunasi satu kali, kiriman ulang t
 test('ACC otomatis: bentuk notifikasi DANA Bisnis yang asli dikenali', () => {
   const w = siap(); aturBayar(w); w.member = member(w); const kunci = kunciHp(w), t = beli(w).data;
   assert.equal(kabarHp(w, kunci, `Pembayaran Masuk ${rp(t.amount)} diterima di TOKO UJI`).isi, 'lunas'); assert.equal(kuota(w), 1);
+});
+test('ACC otomatis: sebab kiriman ditolak terlihat admin, tanpa menyimpan isinya, dan hilang setelah berhasil', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const gagal = () => (catatan(w).gagal || {}).sebab;
+  w.post(''); assert.equal(gagal(), undefined); // belum aktif: tidak dicatat
+  const kunci = kunciHp(w), lama = 'a'.repeat(40);
+  for (const [isi, sebab] of [['', 'kosong'], ['Pembayaran Masuk', 'format'], [`KABAR-HP ${lama}\nhalo`, 'kunci'], ['KABAR-HP', 'kunci']]) { w.post(isi); assert.equal(gagal(), sebab, isi); }
+  assert.ok(!JSON.stringify([w.cache, w.sheets]).includes(lama)); assert.equal(catatan(w).terakhir, '');
+  kabarHp(w, kunci, '{not_title} {notification}'); assert.equal(gagal(), undefined); assert.ok(catatan(w).terakhir);
+});
+test('ACC otomatis: baris baru hilang, terkirim sebagai formulir, atau terbungkus JSON tetap terbaca', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const kunci = kunciHp(w);
+  const bentuk = [n => `KABAR-HP ${kunci}Pembayaran Masuk ${n} diterima di TOKO`, n => encodeURIComponent(`KABAR-HP ${kunci}\nPembayaran Masuk ${n} diterima di TOKO`), n => `KABAR-HP+${kunci}%0APembayaran+Masuk+${n}+diterima`, n => JSON.stringify({ text: `KABAR-HP ${kunci}\nPembayaran Masuk ${n} diterima di TOKO` }), n => JSON.stringify(`KABAR-HP ${kunci.toUpperCase()} ${n} diterima`)];
+  bentuk.forEach((f, i) => { const t = beli(w).data, r = w.post(f(rp(t.amount))); assert.equal(r.isi, 'lunas', String(i)); assert.equal(kuota(w), i + 1); });
+  assert.ok(w.post({ action: 'login', email: 'KABAR-HP@x.id', password: 'x' }).error.kode); // permintaan biasa tidak ikut terbaca sebagai kabar
 });
 test('ACC otomatis: kunci salah, belum aktif, diganti, atau dimatikan tidak melunasi apa pun, dan kuncinya tidak pernah dibaca ulang', () => {
   const w = siap(); aturBayar(w); w.member = member(w); const t = beli(w).data, isi = `Kamu menerima ${rp(t.amount)}`;

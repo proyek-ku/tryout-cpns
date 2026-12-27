@@ -864,27 +864,33 @@ const salinan = (label, teks) => {
     try { await navigator.clipboard.writeText(teks); t.textContent = 'Tersalin'; } catch { kotak.select(); t.textContent = 'Salin manual'; }
   } }, 'Salin'));
 };
+const SEBAB_GAGAL = {
+  kunci: 'kuncinya salah. Tekan Buat kunci baru, lalu ganti seluruh Badan konten di MacroDroid dengan isi kiriman yang baru',
+  kosong: 'isinya kosong. Isi tab Badan konten di MacroDroid dengan isi kiriman',
+  format: 'isinya tidak memuat KABAR-HP. Badan konten di MacroDroid harus sama persis dengan isi kiriman'
+};
 function tampilAcc(r, kunci) {
   const status = !r.aktif ? 'Belum aktif. Semua pembayaran QRIS menunggu persetujuan kamu.'
-    : r.terakhir ? `Aktif. HP terakhir mengirim kabar ${tanggal(r.terakhir)}.` : 'Kunci sudah dibuat, tetapi HP belum pernah mengirim kabar.';
+    : r.terakhir ? `Aktif. HP terakhir mengirim kabar ${tanggal(r.terakhir)}.` : 'Kunci sudah dibuat, tetapi HP belum pernah mengirim kabar yang benar.';
   return el('div', {}, el('p', { class: 'fw-bold' }, status),
+    r.aktif && r.gagal && el('p', { class: 'perhatian' }, `Ada kiriman yang ditolak ${tanggal(r.gagal.waktu)}: ${SEBAB_GAGAL[r.gagal.sebab] || r.gagal.sebab}.`),
     kunci && el('div', {}, el('p', { class: 'perhatian' }, 'Kunci ini hanya tampil sekali. Jangan dibagikan, karena pemegangnya bisa menyetujui pesanan.'),
       el('ol', {}, ...[
         'Pasang MacroDroid dari Play Store di HP yang ada aplikasi DANA-nya, lalu beri izin akses notifikasi.',
         'Buat makro baru. Pemicu: Notifikasi diterima, pilih aplikasi DANA saja.',
         'Tindakan: HTTP Request, metode POST. Tempel alamat di bawah, dan pilih jenis konten text/plain.',
-        'Tempel isi kiriman di bawah. Lalu ketuk tombol tiga titik, dan sisipkan judul notifikasi dan isi notifikasi di baris kedua.',
+        'Buka tab Badan konten, hapus isi lamanya, lalu tempel seluruh isi kiriman di bawah tanpa mengubahnya. Bagian dalam kurung kurawal diisi sendiri oleh MacroDroid.',
         'Simpan, jalankan Uji tindakan sekali, lalu tekan Periksa sambungan di sini.',
         'Matikan penghemat baterai untuk MacroDroid dan DANA supaya tetap jalan saat layar mati.'
       ].map(x => el('li', { class: 'mb-2' }, x))),
-      salinan('Alamat', window.KONFIG.API_URL), salinan('Isi kiriman', `KABAR-HP ${kunci}\n`)),
+      salinan('Alamat', window.KONFIG.API_URL), salinan('Isi kiriman', `KABAR-HP ${kunci}\n{not_title} {notification}`)),
     el('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
       el('button', { type: 'button', class: r.aktif ? 'btn btn-garis' : 'btn btn-utama', onclick: () => r.aktif ? tanyaHapus('Buat kunci baru?', 'Kunci di HP yang sekarang langsung tidak berlaku.', 'Isi kiriman di MacroDroid harus diganti dengan yang baru.', 'Buat kunci baru', buatKunciHp) : buatKunciHp().catch(e => kabar(e.message)) }, r.aktif ? 'Buat kunci baru' : 'Aktifkan ACC otomatis'),
       r.aktif && el('button', { type: 'button', class: 'btn btn-garis', onclick: async () => {
         try {
           const baru = await admin('adminKabar');
           $('isiAcc').replaceChildren(tampilAcc(baru, kunci));
-          kabar(baru.terakhir ? 'HP sudah tersambung.' : 'Belum ada kabar dari HP. Periksa alamat, isi kiriman, dan koneksi internetnya.');
+          kabar(baru.gagal ? 'Kiriman HP sampai, tetapi ditolak. Sebabnya ada di bawah.' : baru.terakhir ? 'HP sudah tersambung.' : 'Belum ada kiriman apa pun dari HP. Periksa alamat, metode POST, dan koneksi internetnya.');
         } catch (e) { kabar(e.message); }
       } }, 'Periksa sambungan'),
       r.aktif && el('button', { type: 'button', class: 'btn btn-outline-danger', onclick: () => tanyaHapus('Matikan ACC otomatis?', 'Kunci di HP tidak berlaku lagi.', 'Pembayaran QRIS kembali menunggu persetujuan kamu.', 'Matikan', async () => {

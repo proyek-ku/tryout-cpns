@@ -269,7 +269,9 @@ async function muatPembelian() {
         el('div', { class: 'riwayat-judul' }, el('h3', {}, x.nama_paket), el('p', {}, `${tanggal(x.created_at)}, ${CARA_BAYAR[x.metode] || x.metode}`),
           x.potongan > 0 && el('p', {}, `Promo ${x.kode_promo}, hemat ${rupiah(x.potongan)}`), el('p', { class: 'nomor-pesanan' }, 'Nomor pesanan ' + x.order_id)),
         el('p', { class: 'riwayat-total ' + warna }, el('strong', {}, rupiah(x.amount)), el('span', {}, teks), x.status === 'paid' && x.jumlah_kuota > 0 && el('small', {}, `+${x.jumlah_kuota} kuota`)),
-        x.snap_token && el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': `${x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'} ${x.nama_paket}`, onclick: () => { catatPesanan(x, x); bayar(); } }, x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'));
+        x.snap_token && el('button', { type: 'button', class: 'btn btn-garis', 'aria-label': `${x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'} ${x.nama_paket}`, onclick: () => { catatPesanan(x, x); bayar(); } }, x.dikonfirmasi ? 'Lihat pembayaran' : 'Lanjutkan pembayaran'),
+        x.status === 'pending' && !x.dikonfirmasi && el('p', { class: 'batas-bayar' }, `Bayar sebelum ${tanggal(Date.parse(x.created_at) + 86400000)}. Setelah itu pesanan dihapus. `,
+          el('button', { type: 'button', class: 'btn btn-link p-0 align-baseline', 'aria-label': 'Batalkan pesanan ' + x.nama_paket, onclick: e => { e.currentTarget.disabled = true; batalkanPesanan(x.order_id); } }, 'Batalkan pesanan')));
     })),
     r.length > RIWAYAT_AWAL ? el('button', { type: 'button', class: 'btn btn-garis mt-3', onclick: e => { w.querySelectorAll('li[hidden]').forEach(b => { b.hidden = false; }); e.currentTarget.remove(); } }, `Tampilkan semua (${r.length})`) : '');
   } catch (e) {
@@ -521,8 +523,15 @@ function tampilPesanan(teks) {
   const o = Simpan.baca('pesanan');
   if (o?.metode === 'qris') {
     if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa. Kuota bertambah setelah pembayaran ditemukan.`, ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
-    else bilah(teks || `Pesanan ${o.nama_paket} sebesar ${rupiah(o.amount)} menunggu pembayaran.`, ['Lihat QRIS', bukaQris], ['Batalkan', batalkan]);
-  } else if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', batalkan]);
+    else bilah(teks || `Pesanan ${o.nama_paket} sebesar ${rupiah(o.amount)} menunggu pembayaran.`, ['Lihat QRIS', bukaQris], ['Batalkan', () => batalkanPesanan(o.order_id)]);
+  } else if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', () => batalkanPesanan(o.order_id)]);
+}
+/** Dibatalkan juga di server, supaya tidak tersisa di riwayat pembelian. Kalau gagal, pesanannya hilang sendiri setelah 24 jam. */
+async function batalkanPesanan(order_id) {
+  if (Simpan.baca('pesanan')?.order_id === order_id) batalkan();
+  if (!profil) return;
+  await API.panggil('batalPesanan', denganToken({ order_id })).catch(() => {});
+  muatPembelian();
 }
 function batalkan() {
   putaran++;
@@ -566,12 +575,13 @@ async function pantau(langsung) {
       if (profil) muatPembelian();
       return bilah(r.status === 'ditolak'
         ? `Admin belum menemukan pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)}. Jika Anda sudah membayar, silakan kirim konfirmasi ulang.`
-        : `Pesanan ${o.nama_paket} sudah lewat 24 jam. Jika Anda sudah membayar ${rupiah(o.amount)}, silakan kirim konfirmasi.`,
-      ['Saya sudah bayar', konfirmasiUlang], ['Batalkan', batalkan]);
+        : `Pesanan ${o.nama_paket} dihapus karena belum dibayar dalam 24 jam. Jika Anda sudah membayar ${rupiah(o.amount)}, silakan kirim konfirmasi.`,
+      ['Saya sudah bayar', konfirmasiUlang], ['Tutup', batalkan]);
     }
     if (r && r.status === 'expire') {
       Simpan.hapus('pesanan');
-      return bilah(`Pembayaran ${o.nama_paket} sudah kedaluwarsa. Silakan pesan kembali.`, ['Tutup', () => bilah('')]);
+      if (profil) muatPembelian();
+      return bilah(`Pesanan ${o.nama_paket} dihapus karena belum dibayar dalam 24 jam. Silakan pesan kembali.`, ['Tutup', () => bilah('')]);
     }
     if (i === 0) tampilPesanan();
     await new Promise(ok => setTimeout(ok, !qris ? 5000 : gambarQris[o.order_id]?.acc && (!i || $('modalQris').classList.contains('show')) ? 7000 : 30000));

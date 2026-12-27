@@ -31,6 +31,7 @@ var KONFIG = {
   MAKS_GAGAL_PROMO: 10,        // tebakan kode promo yang salah per akun, per 15 menit
   MIN_BAYAR: 1000,             // sisa bayar setelah promo; Midtrans menolak nominal 0
   KABAR_MAKS_HARI: 3,          // pesanan yang lebih lama dari ini tidak disetujui otomatis dari kabar HP
+  HAPUS_TAK_DIBAYAR_HARI: 7,   // pesanan tak dibayar disembunyikan setelah 24 jam, barisnya dihapus setelah sekian hari
   KABAR_DISIMPAN: 300,         // baris terbaru yang disimpan di tab Kabar
   MAKS_GAMBAR: 1400000,        // panjang data URL gambar soal, kira-kira berkas 1 MB
   KODE_UNIK_MAKS: 499,         // selisih rupiah yang membedakan satu pembayaran QRIS dari yang lain
@@ -145,6 +146,7 @@ var AKSI_MEMBER = {
   mulaiUjianMember: mulaiUjianMember_,
   riwayat: riwayat_,
   riwayatBeli: riwayatBeli_,
+  batalPesanan: batalPesanan_,
   pembahasan: pembahasan_,
   gambarPembahasan: gambarPembahasan_,
   cekPromo: cekPromo_
@@ -207,7 +209,8 @@ function doPost(e) {
     body = null;
   }
   if (body && body.signature_key && body.order_id && !body.action) return webhookMidtrans_(body);
-  if (!body && /^\s*KABAR-HP\s/.test(mentah)) return kabarHp_(mentah);
+  if ((!body || !body.action) && /KABAR-HP/i.test(mentah)) return kabarHp_(mentah);
+  if (!body) kabarGagal_(mentah.trim() ? 'format' : 'kosong');
 
   return balas_(function () {
     if (!body || typeof body !== 'object') gagal_('FORMAT', 'Permintaan tidak valid.');
@@ -569,14 +572,17 @@ function adminPutuskanQris_(b) {
 // karena tanda kutip di notifikasi akan merusak JSON:
 //   KABAR-HP <kunci>
 //   <judul dan teks notifikasi>
+// Baris baru di antaranya boleh hilang, dan isi yang dikirim sebagai formulir (%20) ikut dibaca.
 // Pesanan lunas hanya kalau kuncinya benar, kalimatnya uang masuk dengan tepat satu nominal, dan tepat satu
 // pesanan QRIS yang menunggu bernominal sama. Selain itu hanya dicatat, dan admin memutuskan di tab Transaksi.
 // ============================================================================
 
 function kabarHp_(mentah) {
-  var pesan, m = mentah.match(/^\s*KABAR-HP[ \t]+(\S+)([\s\S]*)$/), kunci = prop_('KUNCI_HP');
-  if (!m || !kunci || !samaAman_(m[1], kunci)) {
+  if (/KABAR-HP(%|\+)/i.test(mentah)) { try { mentah = decodeURIComponent(mentah.replace(/\+/g, ' ')); } catch (err) { /* dipakai apa adanya */ } }
+  var pesan, m = mentah.match(/KABAR-HP\s*([0-9a-f]{40})([\s\S]*)$/i), kunci = prop_('KUNCI_HP');
+  if (!m || !kunci || !samaAman_(m[1].toLowerCase(), kunci)) {
     console.warn('Kabar HP ditolak, kunci salah.');
+    kabarGagal_('kunci');
     pesan = 'kunci salah';
   } else {
     try {
@@ -589,8 +595,17 @@ function kabarHp_(mentah) {
   return HtmlService.createHtmlOutput(pesan);
 }
 
+/**
+ * Sebab kiriman terakhir ditolak, supaya admin tahu apa yang harus diperbaiki di HP. Hanya di cache: alamat ini terbuka
+ * untuk umum, jadi kiriman tanpa kunci yang benar tidak boleh menulis ke sheet. Isinya tidak pernah disimpan.
+ */
+function kabarGagal_(sebab) {
+  if (prop_('KUNCI_HP')) CacheService.getScriptCache().put('kabar_gagal', JSON.stringify({ waktu: iso_(new Date()), sebab: sebab }), 21600);
+}
+
 function catatKabar_(teks) {
   return denganKunci_(function () {
+    CacheService.getScriptCache().remove('kabar_gagal');
     tulisSetelan_('kabar_terakhir', iso_(new Date()));
     var angka = nominalDi_(teks);
     if (!angka.length) return 'tersambung'; // kiriman uji atau notifikasi tanpa nominal, isinya tidak disimpan
@@ -642,7 +657,7 @@ function uangMasuk_(teks) {
 function adminKabar_() {
   var ada = bukaDatabase_().getSheetByName('Kabar'), s = setelan_();
   return {
-    aktif: Boolean(prop_('KUNCI_HP')), terakhir: s.kabar_terakhir || '',
+    aktif: Boolean(prop_('KUNCI_HP')), terakhir: s.kabar_terakhir || '', gagal: JSON.parse(CacheService.getScriptCache().get('kabar_gagal') || 'null'),
     daftar: ada ? tabel_('Kabar').semua().slice(-20).reverse().map(bersih_) : []
   };
 }
@@ -654,6 +669,7 @@ function adminKunciHp_(b) {
     setupDatabase(); // tab Kabar
     PropertiesService.getScriptProperties().setProperty('KUNCI_HP', kunci);
     tulisSetelan_('kabar_terakhir', '');
+    CacheService.getScriptCache().remove('kabar_gagal');
   });
   return { kunci: kunci };
 }
@@ -795,19 +811,49 @@ function ambilUser_(userId) {
   return u;
 }
 
+/**
+ * Pesanan paket yang tidak dibayar: dibatalkan, atau lewat 24 jam tanpa pembayaran. Yang sudah dinyatakan dibayar
+ * ("Saya sudah bayar") menunggu keputusan admin, jadi tidak termasuk.
+ */
+function takDibayar_(t) {
+  return t.tipe === 'member' && !t.dikonfirmasi && (t.status === 'expire' || (t.status === 'pending' && !masihBaru_(t, 1)));
+}
+
+/**
+ * Setelah 24 jam pesanan hilang dari layar member dan admin, tetapi barisnya baru dihapus setelah 7 hari. Selama itu
+ * uang yang terlambat masuk masih bisa dicocokkan, dan nominal uniknya tidak dipakai pesanan orang lain.
+ */
+function hapusTakDibayar_() {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('bersih_pesanan')) return;
+  cache.put('bersih_pesanan', '1', 21600);
+  var basi = function (t) { return takDibayar_(t) && !masihBaru_(t, KONFIG.HAPUS_TAK_DIBAYAR_HARI); };
+  if (!tabel_('Transactions').semua().some(basi)) return;
+  denganKunci_(function () { tabel_('Transactions').saring(function (t) { return !basi(t); }); });
+}
+
+/** Tagihan yang ternyata tetap dibayar setelah dibatalkan masih menambah kuota. */
+function batalPesanan_(b, userId) {
+  return denganKunci_(function () {
+    var trx = tabel_('Transactions'), t = trx.cari('order_id', b.order_id);
+    if (!t || t.user_id !== userId || t.tipe !== 'member') gagal_('TRANSAKSI', 'Transaksi tidak ditemukan.');
+    if (t.dikonfirmasi && t.status === 'pending') gagal_('TRANSAKSI', 'Pembayaran ini sedang diperiksa, jadi tidak dapat dibatalkan.');
+    if (t.status === 'pending') trx.ubah(t, { status: 'expire' });
+    return { status: t.status };
+  });
+}
+
 /** Pembelian paket milik member ini, terbaru di depan. snap_token hanya disertakan untuk pesanan yang masih bisa dibayar. */
 function riwayatBeli_(b, userId) {
   ambilUser_(userId);
   var paket = petaPaket_();
-  return tabel_('Transactions').semua().filter(function (t) { return t.user_id === userId && t.tipe === 'member'; }).reverse().slice(0, 100).map(function (t) {
+  return tabel_('Transactions').semua().filter(function (t) { return t.user_id === userId && t.tipe === 'member' && !takDibayar_(t); }).reverse().slice(0, 100).map(function (t) {
     var p = paket[t.package_id] || {}, amount = angka_(t.amount), dasar = angka_(p.harga) - angka_(t.potongan);
-    // Tagihan yang tidak dibayar dalam 24 jam baru ditandai expire saat statusnya diperiksa.
-    var status = t.status === 'pending' && !t.dikonfirmasi && !masihBaru_(t, 1) ? 'expire' : t.status;
     var o = {
-      order_id: t.order_id, nama_paket: p.nama_paket || 'Paket kuota', jumlah_kuota: angka_(p.jumlah_kuota), amount: amount, status: status,
+      order_id: t.order_id, nama_paket: p.nama_paket || 'Paket kuota', jumlah_kuota: angka_(p.jumlah_kuota), amount: amount, status: t.status,
       metode: t.metode || 'midtrans', created_at: t.created_at, dikonfirmasi: Boolean(t.dikonfirmasi), kode_promo: t.kode_promo, potongan: angka_(t.potongan)
     };
-    if (status === 'pending' && t.snap_token) {
+    if (t.status === 'pending' && t.snap_token) {
       o.snap_token = t.snap_token;
       // Harga sebelum kode unik. Kalau harga paketnya sudah diganti admin, rinciannya tidak bisa dipastikan lagi.
       o.harga = Math.abs(amount - dasar) <= KONFIG.KODE_UNIK_MAKS ? dasar : amount;
@@ -1318,9 +1364,9 @@ function adminHapusTamu_(b) {
 }
 
 /** Yang terbaru dulu, paling banyak maks. b.cari menjangkau semua baris, juga yang tidak muat di daftar terbaru. */
-function daftarAdmin_(nama, b, maks, ubah, kolom) {
+function daftarAdmin_(nama, b, maks, ubah, kolom, tampil) {
   var kata = String(b.cari || '').toLowerCase().split(/\s+/).filter(Boolean);
-  var semua = tabel_(nama).semua().reverse().map(ubah);
+  var semua = tabel_(nama).semua().filter(tampil || function () { return true; }).reverse().map(ubah);
   if (kata.length) semua = semua.filter(function (o) {
     var teks = kolom.map(function (k) { return o[k]; }).join(' ').toLowerCase();
     return kata.every(function (x) { return teks.indexOf(x) >= 0; });
@@ -1329,13 +1375,14 @@ function daftarAdmin_(nama, b, maks, ubah, kolom) {
 }
 
 function adminTransaksi_(b) {
+  hapusTakDibayar_();
   var paket = petaPaket_();
   return daftarAdmin_('Transactions', b, 500, function (t) {
     var o = bersih_(t);
     o.nama_paket = (paket[t.package_id] || {}).nama_paket || t.package_id;
     delete o.snap_token;
     return o;
-  }, ['nama', 'email', 'no_wa', 'order_id', 'nama_paket', 'kode_promo']);
+  }, ['nama', 'email', 'no_wa', 'order_id', 'nama_paket', 'kode_promo'], function (t) { return !takDibayar_(t); });
 }
 
 /**

@@ -34,8 +34,8 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
-- [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Belum dicoba dengan uang sungguhan.
-- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Notifikasi DANA Bisnis berjudul "Pembayaran Masuk" dan berisi "Rp1.406 diterima di NAMA USAHA". Bentuk itu sudah dikenali dan ada tesnya, tetapi kiriman dari HP pemilik belum terbukti sampai.
+- [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Terbukti dengan pembayaran asli 27 Desember 2026.
+- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Notifikasi DANA Bisnis berjudul "Pembayaran Masuk" dan berisi "Rp1.406 diterima di NAMA USAHA". Bentuk itu sudah dikenali dan ada tesnya, tetapi kiriman dari HP pemilik belum terbukti sampai. Tiga pembayaran asli lewat QRIS bernominal sudah lunas (disetujui manual). Sebab kiriman ditolak tampil di tab Pembayaran (`kabarGagal_`).
 - [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [x] Grup soal, kocok per paket (`kocok` di `Packages`: `TWK TIU TKP OPSI`), dan salin soal ke kuis lain. Tesnya di `tests/kelola.test.js`.
 - [x] Riwayat pembelian di dashboard member (`riwayatBeli_`), termasuk melanjutkan pembayaran yang belum selesai.
@@ -76,6 +76,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - Kocok: urutan dihitung dari token sesi (`bilangan_`), tidak disimpan, dan pengaturannya dicatat di `Sessions.kocok` saat ujian dimulai. Kalau pilihan dikocok, `opsi` tetap memakai huruf asli dan hanya urutan kuncinya yang berubah. Layar ujian memberi label menurut urutan, dan huruf asli yang dikirim sebagai jawaban. Pembahasan memakai huruf asli karena teksnya bisa menyebut huruf.
 - `grup` hanya untuk admin, jangan dikirim di `muatUjian`: topik bisa menjadi petunjuk jawaban.
 - Kuis yang tidak memuat ketiga bagian tampil di "Latihan khusus" di dashboard, bukan di petak nomor (`latihanKhusus`).
+- Pesanan member yang tidak dibayar (`takDibayar_`) disembunyikan dari member dan admin setelah 24 jam, dan barisnya baru dihapus setelah 7 hari (`hapusTakDibayar_`). Jangan dipercepat: selama itu uang yang telat masuk masih dicocokkan, dan nominal uniknya tidak boleh dipakai pesanan lain.
 - jsQR dan qrcode-generator dimuat dari CDN hanya saat dibutuhkan lewat `muatSkrip()`, lengkap dengan hash `integrity`. Ganti hash-nya kalau versinya diganti.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
