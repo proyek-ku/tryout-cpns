@@ -30,11 +30,12 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] `materi.html`: materi dan rumus cepat SKD dari dokumen Andre, publik, tanpa JavaScript khusus
 - [x] `admin.html`: paket, soal, import massal, transaksi, nilai
 - [x] `ujian.html`: layar CAT. Spesifikasi di `docs/ujian.md`. `UJIAN_SIAP` di `assets/js/config.js` sudah `true`; ubah ke `false` untuk mengunci tombol beli.
-- [x] Kode promo (tab `Promos`, hanya paket `member`): persen atau rupiah, satu kali per akun, sisa bayar minimal `KONFIG.MIN_BAYAR`. Potongan dihitung ulang di server di dalam kunci saat checkout.
+- [x] Kode promo (tab `Promos`, hanya paket `member`): persen atau rupiah, satu kali per akun, pembeli selalu membayar minimal `KONFIG.MIN_BAYAR` (potongan yang lebih besar dipangkas, bukan ditolak). Potongan dihitung ulang di server di dalam kunci saat checkout.
 - [x] Admin bisa menghapus data tamu kuis gratis yang lama (`adminHapusTamu`, lewat `tabel_().saring()`).
 - [x] Bayar paket lewat QRIS pemilik, sebagai jembatan sampai Midtrans Production disetujui.
 - [x] KKM per hasil, dan kelola semua data dari admin: paket, soal, promo, transaksi, nilai, member. Tesnya di `tests/kelola.test.js`.
 - [x] QRIS bernominal: total pesanan (setelah promo dan kode unik) sudah tertanam di QR. Belum dicoba dengan uang sungguhan.
+- [x] ACC otomatis pesanan QRIS dari notifikasi HP pemilik (`kabarHp_`, tab `Kabar`). Belum dicoba dengan notifikasi DANA asli, jadi kata-kata di `uangMasuk_` mungkin perlu disesuaikan.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -43,7 +44,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 1. Jangan menaruh Server Key, Signature Secret Key, password admin, atau bank soal di repo. Rahasia hanya di Script Properties. Client Key dan alamat Web App boleh publik.
 2. Harga selalu dibaca dari sheet `Packages`. Frontend hanya mengirim `package_id`. Pengecualian: nominal pesanan `manual` diisi admin, karena itu catatan uang yang sudah diterima.
 3. `muatUjian` tidak boleh mengirim poin, kunci, atau pembahasan. Skor dihitung di server.
-4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin, dan pesanan `metode` = `manual` langsung lunas lewat `adminPesananManual` dengan token admin karena uangnya sudah diterima. Status transaksi Midtrans tidak pernah bisa diubah dari admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
+4. Status lunas hanya dari webhook atau cek ke Midtrans, tidak pernah dari callback browser. Pengecualian: kuis tamu langsung `paid` karena tidak ada tagihan, pesanan `metode` = `qris` lunas hanya lewat `adminPutuskanQris` dengan token admin atau `kabarHp_` dengan `KUNCI_HP` yang benar dan nominal yang cocok dengan tepat satu pesanan, dan pesanan `metode` = `manual` langsung lunas lewat `adminPesananManual` dengan token admin karena uangnya sudah diterima. Status transaksi Midtrans tidak pernah bisa diubah dari admin. Tombol "Saya sudah bayar" (`konfirmasiQris`) hanya menandai untuk diperiksa. QRIS bayar ikhlas di layar hasil tidak dicek dan tidak pernah membuka akses.
 5. Tulis sheet hanya lewat `tabel_()`, dan `ubah()`/`hapus()` hanya di dalam `denganKunci_()`. Jangan memanggil `UrlFetchApp` di dalam kunci.
 6. Tamu tidak pernah lewat Midtrans, dan kuota tidak pernah terpakai di kuis `guest`. Kuis `guest` lama yang harganya bukan 0 ditolak `checkoutGuest` sampai admin menyimpannya dengan harga 0, jangan digratiskan otomatis.
 7. Total dan status lulus hanya ditentukan `kolomNilai_` di server, dari KKM yang tercatat di hasilnya (`kkm_*` di `Results`). Hasil lama tanpa kolom itu memakai passing paketnya.
@@ -66,6 +67,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - Sesi berstatus `selesai` tanpa baris di `Results` berarti nilainya dihapus admin. Jangan dinilai ulang.
 - `adminTransaksi`, `adminHasil`, dan `adminMember` hanya mengirim data terbaru (500 atau 1000). Parameter `cari` menjangkau semuanya; `buatDaftar` di `admin.js` mengirimnya otomatis.
 - `adminPesananManual` memakai `ref` per formulir supaya kirim ulang tidak menambah kuota dua kali.
+- `KUNCI_HP` dibuat dari tab Pembayaran, disimpan di Script Properties, dan hanya dikirim ke browser sekali. Kiriman HP berupa teks biasa berawalan `KABAR-HP`, bukan JSON, karena isi notifikasi bisa memuat tanda kutip. Notifikasi yang meragukan hanya dicatat, jangan dilonggarkan: pengirim uang bisa menulis nominal palsu di catatan transfernya.
 - QRIS bernominal: browser admin membaca isi QR dari gambarnya (`bacaQr`, jsQR), server menyimpannya sebagai `qris_paket_teks`, lalu `qrisBernominal_` menyisipkan `amount` pesanan dan menghitung ulang CRC. Merchant dan tujuan uang tidak boleh berubah. Kalau isi QR tidak terbaca atau pustakanya gagal dimuat, gambar QRIS biasa tetap dipakai dan pembeli mengetik nominalnya.
 - jsQR dan qrcode-generator dimuat dari CDN hanya saat dibutuhkan lewat `muatSkrip()`, lengkap dengan hash `integrity`. Ganti hash-nya kalau versinya diganti.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.

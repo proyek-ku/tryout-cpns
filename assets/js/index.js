@@ -381,7 +381,7 @@ async function bayar() {
   window.snap.pay(o.snap_token, { onSuccess: () => pantau(true), onPending: () => pantau(), onError: () => pantau(), onClose: () => pantau() });
 }
 
-// ---------- bayar lewat QRIS, disetujui admin ----------
+// ---------- bayar lewat QRIS, disetujui admin atau otomatis dari notifikasi HP pemilik ----------
 let gambarQris = {}; // per order_id, disimpan selama halaman terbuka supaya tidak diunduh berulang
 const PUSTAKA_QR = ['https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k'];
 async function bukaQris() {
@@ -404,6 +404,7 @@ async function bukaQris() {
   modal('modalQris').show();
   const w = $('qrisGambar');
   if (gambarQris[o.order_id]) return tampilQris(gambarQris[o.order_id], true);
+  $('qrisTunggu').hidden = true;
   langkahQris(null);
   w.replaceChildren(el('p', { class: 'kosong' }, 'Memuat QRIS...'));
   try {
@@ -411,7 +412,7 @@ async function bukaQris() {
     if (!r.gambar) throw new Error('QRIS belum tersedia. Silakan coba lagi nanti.');
     // Kalau QR bernominal gagal dibuat, QRIS biasa tetap bisa dipakai dengan mengetik nominalnya.
     const bernominal = r.teks ? await buatGambarQris(r.teks, r.merchant, o.amount).catch(() => '') : '';
-    gambarQris[o.order_id] = { biasa: r.gambar, bernominal };
+    gambarQris[o.order_id] = { biasa: r.gambar, bernominal, acc: r.acc_otomatis };
     if (Simpan.baca('pesanan')?.order_id === o.order_id) tampilQris(gambarQris[o.order_id], true);
   } catch (e) {
     if (e.kode === 'LOGIN') { modal('modalQris').hide(); keluar(); return bukaAkun(false, bukaQris); }
@@ -424,14 +425,18 @@ function tampilQris(q, otomatis) {
   $('qrisGambar').replaceChildren(el('img', { class: 'gambar-qris', src, alt: pakai ? `Kode QRIS senilai ${$('qrisNominal').textContent}` : 'Kode QRIS untuk membayar paket' }),
     el('a', { class: 'btn btn-garis', href: src, download: 'qris-tryout-cpns.' + (/^data:image\/png/.test(src) ? 'png' : 'jpg') }, 'Unduh QRIS'),
     q.bernominal ? el('button', { type: 'button', class: 'btn btn-link p-0', onclick: () => tampilQris(q, !otomatis) }, pakai ? 'QRIS ditolak aplikasi Anda? Pakai QRIS biasa' : 'Kembali ke QRIS dengan nominal otomatis') : '');
-  langkahQris(Boolean(pakai));
+  langkahQris(Boolean(pakai), q.acc);
+  $('qrisTunggu').hidden = !q.acc;
+  if (q.acc) pantau();
+  $('tahapPeriksa').textContent = q.acc ? 'Diperiksa otomatis' : 'Diperiksa admin';
 }
-function langkahQris(otomatis) {
+function langkahQris(otomatis, acc) {
   $('qrisLangkah').replaceChildren(...(otomatis === null ? [] : [
     'Pindai QRIS dengan aplikasi bank atau dompet digital. Jika membayar dari HP ini, unduh gambarnya, lalu pilih dari galeri di aplikasi tersebut.',
     otomatis ? 'Nominal terisi otomatis. Pastikan jumlahnya sama dengan total di atas, lalu selesaikan pembayaran.'
       : 'Masukkan nominal persis seperti di atas, sampai angka terakhir, supaya pembayaran Anda mudah kami kenali.',
-    'Kembali ke halaman ini dan tekan "Saya sudah bayar". Kuota bertambah setelah admin memeriksa pembayaran Anda.'
+    acc ? 'Kembali ke halaman ini. Kuota biasanya bertambah sendiri dalam 1 sampai 2 menit. Jika belum, tekan "Saya sudah bayar" supaya admin memeriksanya.'
+      : 'Kembali ke halaman ini dan tekan "Saya sudah bayar". Kuota bertambah setelah admin memeriksa pembayaran Anda.'
   ].map(x => el('li', {}, x))));
 }
 /** Gambar siap unduh berisi QR, nama merchant, dan nominal. @return data URL PNG */
@@ -486,7 +491,7 @@ function bilah(teks, ...tombol) {
 function tampilPesanan(teks) {
   const o = Simpan.baca('pesanan');
   if (o?.metode === 'qris') {
-    if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa admin. Kuota bertambah setelah disetujui.`, ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
+    if (o.dikonfirmasi) bilah(teks || `Pembayaran ${o.nama_paket} sebesar ${rupiah(o.amount)} sedang diperiksa. Kuota bertambah setelah pembayaran ditemukan.`, ['Periksa status', () => pantau(true)], ['Lihat QRIS', bukaQris]);
     else bilah(teks || `Pesanan ${o.nama_paket} sebesar ${rupiah(o.amount)} menunggu pembayaran.`, ['Lihat QRIS', bukaQris], ['Batalkan', batalkan]);
   } else if (o) bilah(teks || `Kami menunggu pembayaran ${o.nama_paket}.`, ['Lanjutkan pembayaran', bayar], ['Periksa status', () => pantau(true)], ['Batalkan', batalkan]);
 }
@@ -500,12 +505,12 @@ function tampilSiap() {
   if (s) bilah(`${s.nama_paket} ${s.ikhlas ? '' : 'sudah dibayar dan '}siap dikerjakan.`, ['Buka ujian', () => bukaUjian(s.access_token)]);
   else bilah('');
 }
-/** Menanyakan status ke server berkala, sampai ada kepastian atau 2 menit lewat. QRIS menunggu admin, jadi lebih jarang tetapi lebih lama. */
+/** Menanyakan status ke server berkala, sampai ada kepastian atau 2 menit lewat. QRIS lebih lama: rapat selama kode QR terbuka dan bisa lunas otomatis, selain itu jarang. */
 async function pantau(langsung) {
   const nomor = ++putaran;
   if (langsung) tampilPesanan('Memeriksa pembayaran...');
   const qris = Simpan.baca('pesanan')?.metode === 'qris';
-  for (let i = 0; i < (qris ? 120 : 24); i++) {
+  for (let i = 0; i < (qris ? 200 : 24); i++) {
     const o = Simpan.baca('pesanan');
     if (!o || nomor !== putaran) return;
     if (qris && i && document.hidden) { await new Promise(ok => setTimeout(ok, 30000)); continue; }
@@ -523,6 +528,7 @@ async function pantau(langsung) {
         return tampilSiap();
       }
       delete gambarQris[o.order_id];
+      if (qris && $('modalQris').classList.contains('show')) { modal('modalQris').hide(); scrollTo(0, 0); }
       if (promo) { pasangPromo(null); $('promoKode').value = ''; } // satu kode hanya sekali per akun
       bilah(`Pembayaran ${o.nama_paket} berhasil. Terima kasih, kuota Anda sudah ditambahkan.`, ['Tutup', () => bilah('')]);
       return segarkanProfil();
@@ -538,9 +544,11 @@ async function pantau(langsung) {
       return bilah(`Pembayaran ${o.nama_paket} sudah kedaluwarsa. Silakan pesan kembali.`, ['Tutup', () => bilah('')]);
     }
     if (i === 0) tampilPesanan();
-    await new Promise(ok => setTimeout(ok, qris ? 30000 : 5000));
+    await new Promise(ok => setTimeout(ok, !qris ? 5000 : gambarQris[o.order_id]?.acc && (!i || $('modalQris').classList.contains('show')) ? 7000 : 30000));
   }
 }
+// Pembeli kembali dari aplikasi pembayaran: periksa saat itu juga.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Simpan.baca('pesanan')?.metode === 'qris') pantau(); });
 
 // ---------- mulai ----------
 // Kembali dari halaman ujian bisa memunculkan salinan lama halaman ini dari memori browser.

@@ -6,25 +6,25 @@
 <title>Tryout CPNS: latihan SKD dengan sistem CAT</title>
 <meta name="description" content="Latihan SKD CPNS dengan tampilan ujian CAT, batas waktu, serta skor TWK, TIU, dan TKP yang langsung tampil setelah selesai.">
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=13" type="image/svg+xml">
+<link rel="icon" href="assets/img/logo.svg?v=14" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/img/ikon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-<link href="assets/css/style.css?v=13" rel="stylesheet">
+<link href="assets/css/style.css?v=14" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#logo"/></svg>Tryout CPNS</a>
+    <a class="merek" href="./"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#logo"/></svg>Tryout CPNS</a>
     <!-- Satu menu: di HP menempel di bawah layar, di layar lebar masuk ke kepala halaman. -->
     <nav id="navMember" class="nav-member" aria-label="Menu member" hidden>
-      <a href="#dashboard"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#soal"/></svg>Tryout</a>
-      <a href="#riwayatSkor"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#grafik"/></svg>Riwayat</a>
-      <a href="#paket"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#kuota"/></svg>Kuota</a>
-      <a href="materi"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#buku"/></svg>Materi</a>
+      <a href="#dashboard"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#soal"/></svg>Tryout</a>
+      <a href="#riwayatSkor"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#grafik"/></svg>Riwayat</a>
+      <a href="#paket"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#kuota"/></svg>Kuota</a>
+      <a href="materi"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#buku"/></svg>Materi</a>
     </nav>
     <nav class="d-flex align-items-center gap-2" aria-label="Akun">
       <button id="btnMasuk" class="btn btn-garis" type="button">Masuk</button>
@@ -62,7 +62,7 @@
     <div class="dash-atas">
       <div class="container">
         <div class="dash-sapa"><h1 class="h2" id="dashNama"></h1><p id="dashPaket"></p></div>
-        <div class="tiket-kuota"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#kuota"/></svg><p><strong id="dashKuota">0</strong><span>kuota tryout</span></p><a class="btn btn-utama" href="#paket">Tambah kuota</a></div>
+        <div class="tiket-kuota"><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#kuota"/></svg><p><strong id="dashKuota">0</strong><span>kuota tryout</span></p><a class="btn btn-utama" href="#paket">Tambah kuota</a></div>
       </div>
     </div>
     <div class="container dash-isi">
@@ -92,9 +92,9 @@
       <h2>110 soal, 100 menit, tiga nilai yang harus tercapai</h2>
       <p class="bagian-ket">Petak hijau menunjukkan banyaknya jawaban benar yang sudah cukup untuk mencapai Nilai ambang batas (KKM). Anda lulus jika KKM ketiga bagian tercapai.</p>
       <div class="peta-skd">
-        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#twk"/></svg>TWK</h3><p>Wawasan kebangsaan. Benar 5 poin, salah atau kosong 0.</p><div class="peta-petak" data-mulai="1" data-jumlah="30" data-cukup="13" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 65</strong> dari 150, setara 13 jawaban benar dari 30 soal.</p></article>
-        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#tiu"/></svg>TIU</h3><p>Kemampuan verbal, angka, dan figural. Benar 5 poin, salah atau kosong 0.</p><div class="peta-petak" data-mulai="31" data-jumlah="35" data-cukup="16" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 80</strong> dari 175, setara 16 jawaban benar dari 35 soal.</p></article>
-        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=13#tkp"/></svg>TKP</h3><p>Karakteristik pribadi. Setiap pilihan bernilai 1 sampai 5, kosong 0.</p><div class="peta-petak rata" data-mulai="66" data-jumlah="45" data-cukup="0" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 166</strong> dari 225, rata-rata 3,7 poin untuk setiap soal.</p></article>
+        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#twk"/></svg>TWK</h3><p>Wawasan kebangsaan. Benar 5 poin, salah atau kosong 0.</p><div class="peta-petak" data-mulai="1" data-jumlah="30" data-cukup="13" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 65</strong> dari 150, setara 13 jawaban benar dari 30 soal.</p></article>
+        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#tiu"/></svg>TIU</h3><p>Kemampuan verbal, angka, dan figural. Benar 5 poin, salah atau kosong 0.</p><div class="peta-petak" data-mulai="31" data-jumlah="35" data-cukup="16" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 80</strong> dari 175, setara 16 jawaban benar dari 35 soal.</p></article>
+        <article><h3><svg class="ikon" aria-hidden="true"><use href="assets/img/ikon.svg?v=14#tkp"/></svg>TKP</h3><p>Karakteristik pribadi. Setiap pilihan bernilai 1 sampai 5, kosong 0.</p><div class="peta-petak rata" data-mulai="66" data-jumlah="45" data-cukup="0" aria-hidden="true"></div><p class="peta-kkm"><strong>KKM 166</strong> dari 225, rata-rata 3,7 poin untuk setiap soal.</p></article>
       </div>
     </div>
   </section>
@@ -166,6 +166,7 @@
       <div class="qris-nominal"><strong id="qrisNominal"></strong><button class="btn btn-garis" type="button" id="btnSalinNominal">Salin nominal</button></div>
       <dl id="qrisRincian" class="qris-rincian"></dl>
       <div id="qrisGambar" class="qris-gambar"></div>
+      <p class="tunggu-bayar" id="qrisTunggu" role="status" hidden>Menunggu pembayaran Anda. Halaman ini berubah sendiri setelah pembayaran diterima.</p>
       <ol class="petunjuk mt-3 mb-0" id="qrisLangkah"></ol>
     </div>
     <div class="modal-footer flex-column align-items-stretch"><p class="salah mt-0" role="alert" hidden></p><button class="btn btn-utama" type="button" id="btnSudahBayar">Saya sudah bayar</button></div>
@@ -188,8 +189,8 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<script src="assets/js/config.js?v=13"></script>
-<script src="assets/js/api.js?v=13"></script>
-<script src="assets/js/index.js?v=13"></script>
+<script src="assets/js/config.js?v=14"></script>
+<script src="assets/js/api.js?v=14"></script>
+<script src="assets/js/index.js?v=14"></script>
 </body>
 </html>

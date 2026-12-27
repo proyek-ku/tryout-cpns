@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=13#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=14#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;

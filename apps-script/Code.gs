@@ -30,6 +30,8 @@ var KONFIG = {
   MAKS_QRIS: 700000,           // panjang data URL, kira-kira gambar 500 KB
   MAKS_GAGAL_PROMO: 10,        // tebakan kode promo yang salah per akun, per 15 menit
   MIN_BAYAR: 1000,             // sisa bayar setelah promo; Midtrans menolak nominal 0
+  KABAR_MAKS_HARI: 3,          // pesanan yang lebih lama dari ini tidak disetujui otomatis dari kabar HP
+  KABAR_DISIMPAN: 300,         // baris terbaru yang disimpan di tab Kabar
   MAKS_GAMBAR: 1400000,        // panjang data URL gambar soal, kira-kira berkas 1 MB
   KODE_UNIK_MAKS: 499,         // selisih rupiah yang membedakan satu pembayaran QRIS dari yang lain
   QRIS_BEBAS_BIAYA: 100000     // QRIS sampai nominal ini bebas MDR (Bank Indonesia, sejak 1 Oktober 2026)
@@ -48,6 +50,8 @@ var SKEMA = {
   // metode_bayar qris/midtrans untuk paket member. qris dan qris_paket menyimpan jumlah pecahan gambarnya.
   // qris_paket_teks = isi kode QR dari gambar qris_paket, dipakai membuat QRIS bernominal. Kosong = gambarnya saja.
   Settings: ['kunci', 'nilai'],
+  // Notifikasi uang masuk yang diteruskan HP pemilik. hasil: lunas, sudah, ragu, atau tak_cocok.
+  Kabar: ['waktu', 'teks', 'nominal', 'hasil', 'order_id'],
   // jenis persen/rupiah. package_id kosong = semua paket kuota. maks_pakai 0 = tanpa batas. berlaku_sampai yyyy-MM-dd atau kosong.
   Promos: ['kode', 'jenis', 'besar', 'package_id', 'maks_pakai', 'berlaku_sampai', 'status', 'created_at']
 };
@@ -173,6 +177,8 @@ var AKSI_ADMIN = {
   adminBayar: adminBayar_,
   adminSimpanBayar: adminSimpanBayar_,
   adminPutuskanQris: adminPutuskanQris_,
+  adminKabar: adminKabar_,
+  adminKunciHp: adminKunciHp_,
   adminPromo: adminPromo_,
   adminSimpanPromo: adminSimpanPromo_,
   adminHapusPromo: adminHapusPromo_,
@@ -188,13 +194,14 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  var body;
+  var body, mentah = String((e && e.postData && e.postData.contents) || '');
   try {
-    body = JSON.parse(e.postData.contents);
+    body = JSON.parse(mentah);
   } catch (err) {
     body = null;
   }
   if (body && body.signature_key && body.order_id && !body.action) return webhookMidtrans_(body);
+  if (!body && /^\s*KABAR-HP\s/.test(mentah)) return kabarHp_(mentah);
 
   return balas_(function () {
     if (!body || typeof body !== 'object') gagal_('FORMAT', 'Permintaan tidak valid.');
@@ -414,8 +421,8 @@ function checkoutMember_(b, userId) {
 
 // ============================================================================
 // BAYAR PAKET LEWAT QRIS PEMILIK
-// QRIS statis tidak memberi kabar ke server. Tiap pesanan punya nominal unik, dan kuota baru
-// bertambah setelah admin mencocokkan uang masuk lalu menyetujuinya (adminPutuskanQris).
+// QRIS statis tidak memberi kabar ke server. Tiap pesanan punya nominal unik, dan kuota baru bertambah setelah
+// admin menyetujuinya (adminPutuskanQris) atau HP pemilik meneruskan notifikasi uang masuknya (kabarHp_).
 // ============================================================================
 
 function buatPesananQris_(paket, pembeli, kodePromo, setelan) {
@@ -474,7 +481,8 @@ function qrisPaket_(b, userId) {
   return {
     gambar: gambarSetelan_(s, 'qris_paket'),
     teks: milik && s.qris_paket_teks ? qrisBernominal_(s.qris_paket_teks, angka_(t.amount)) : '',
-    merchant: s.qris_paket_teks ? qrisMerchant_(s.qris_paket_teks) : ''
+    merchant: s.qris_paket_teks ? qrisMerchant_(s.qris_paket_teks) : '',
+    acc_otomatis: Boolean(prop_('KUNCI_HP') && s.kabar_terakhir)
   };
 }
 
@@ -550,6 +558,101 @@ function adminPutuskanQris_(b) {
 }
 
 // ============================================================================
+// ACC OTOMATIS DARI NOTIFIKASI HP
+// Aplikasi otomasi di HP pemilik meneruskan notifikasi uang masuk. Isi kirimannya teks biasa, bukan JSON,
+// karena tanda kutip di notifikasi akan merusak JSON:
+//   KABAR-HP <kunci>
+//   <judul dan teks notifikasi>
+// Pesanan lunas hanya kalau kuncinya benar, kalimatnya uang masuk dengan tepat satu nominal, dan tepat satu
+// pesanan QRIS yang menunggu bernominal sama. Selain itu hanya dicatat, dan admin memutuskan di tab Transaksi.
+// ============================================================================
+
+function kabarHp_(mentah) {
+  var pesan, m = mentah.match(/^\s*KABAR-HP[ \t]+(\S+)([\s\S]*)$/), kunci = prop_('KUNCI_HP');
+  if (!m || !kunci || !samaAman_(m[1], kunci)) {
+    console.warn('Kabar HP ditolak, kunci salah.');
+    pesan = 'kunci salah';
+  } else {
+    try {
+      pesan = catatKabar_(m[2].replace(/\s+/g, ' ').trim().slice(0, 300));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      pesan = 'gagal dicatat';
+    }
+  }
+  return HtmlService.createHtmlOutput(pesan);
+}
+
+function catatKabar_(teks) {
+  return denganKunci_(function () {
+    tulisSetelan_('kabar_terakhir', iso_(new Date()));
+    var angka = nominalDi_(teks);
+    if (!angka.length) return 'tersambung'; // kiriman uji atau notifikasi tanpa nominal, isinya tidak disimpan
+
+    var hasil = 'ragu', orderId = '', nominal = angka.length === 1 ? angka[0] : 0;
+    if (nominal && uangMasuk_(teks)) {
+      var sama = tabel_('Transactions').semua().filter(function (t) {
+        return t.metode === 'qris' && t.tipe === 'member' && angka_(t.amount) === nominal && masihBaru_(t, 7);
+      });
+      var tunggu = sama.filter(function (t) { return (t.status === 'pending' || t.status === 'expire') && masihBaru_(t, KONFIG.KABAR_MAKS_HARI); });
+      hasil = 'tak_cocok';
+      if (tunggu.length === 1) {
+        orderId = tunggu[0].order_id;
+        try {
+          lunasiMember_(tunggu[0]);
+          hasil = 'lunas';
+        } catch (err) {
+          if (!err.kode) throw err; // member atau paketnya sudah dihapus: biar admin yang memutuskan
+        }
+      } else if (!tunggu.length && sama.some(function (t) { return t.status === 'paid'; })) {
+        hasil = 'sudah';
+        orderId = sama.filter(function (t) { return t.status === 'paid'; })[0].order_id;
+      }
+    }
+    var kabar = tabel_('Kabar');
+    kabar.tambah([{ waktu: iso_(new Date()), teks: teks, nominal: nominal || '', hasil: hasil, order_id: orderId }]);
+    var batas = kabar.semua().length - KONFIG.KABAR_DISIMPAN;
+    if (batas >= 50) kabar.saring(function (k) { return k._baris > batas + 1; }); // dibersihkan sekaligus, tidak setiap kali
+    return hasil;
+  });
+}
+
+/** Semua nominal rupiah yang berbeda di dalam teks: Rp48.332, Rp 48.332,00, IDR 48,332. */
+function nominalDi_(teks) {
+  var pola = /(?:Rp|IDR)\.?\s*(\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,]\d{2})?(?![.,]?\d)/gi, hasil = [], m;
+  while ((m = pola.exec(teks))) {
+    var n = Number(m[1].replace(/[.,]/g, ''));
+    if (n > 0 && hasil.indexOf(n) < 0) hasil.push(n);
+  }
+  return hasil;
+}
+
+/** Kata yang juga dipakai permintaan uang, uang keluar, dan iklan membuat notifikasi tidak dianggap uang masuk. */
+function uangMasuk_(teks) {
+  return /\b(menerima|diterima|masuk|received|berhasil dibayar)\b/i.test(teks) &&
+    !/\b(minta|meminta|permintaan|tagihan|menagih|gagal|dibatalkan|batal|refund|dikembalikan|pengembalian|cashback|voucher|promo|hadiah|bonus|undian|klaim|mengirim|dikirim|kirim|membayar|bayar|top ?up|isi saldo|tarik|penarikan|hingga)\b/i.test(teks);
+}
+
+function adminKabar_() {
+  var ada = bukaDatabase_().getSheetByName('Kabar'), s = setelan_();
+  return {
+    aktif: Boolean(prop_('KUNCI_HP')), terakhir: s.kabar_terakhir || '',
+    daftar: ada ? tabel_('Kabar').semua().slice(-20).reverse().map(bersih_) : []
+  };
+}
+
+/** Kunci hanya dikirim sekali, saat dibuat. Membuat kunci baru atau mematikan langsung membatalkan kunci lama. */
+function adminKunciHp_(b) {
+  var kunci = b.matikan === true ? '' : acak_(40);
+  denganKunci_(function () {
+    setupDatabase(); // tab Kabar
+    PropertiesService.getScriptProperties().setProperty('KUNCI_HP', kunci);
+    tulisSetelan_('kabar_terakhir', '');
+  });
+  return { kunci: kunci };
+}
+
+// ============================================================================
 // KODE PROMO (hanya paket kuota member)
 // ============================================================================
 
@@ -580,7 +683,7 @@ function potongan_(p, paket) {
   var harga = angka_(paket.harga);
   if (p.package_id && p.package_id !== paket.package_id) return 0;
   var x = p.jenis === 'persen' ? Math.floor(harga * angka_(p.besar) / 100) : Math.min(angka_(p.besar), harga);
-  return harga - x >= KONFIG.MIN_BAYAR ? x : 0;
+  return Math.max(0, Math.min(x, harga - KONFIG.MIN_BAYAR)); // potongan penuh pun menyisakan MIN_BAYAR
 }
 
 function cekPromo_(b, userId) {

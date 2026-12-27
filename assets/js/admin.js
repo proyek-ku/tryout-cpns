@@ -217,7 +217,7 @@ const DAFTAR = {
     saring: { label: 'Semua status', pilihan: data => [...new Set(data.map(statusTransaksi))].map(s => [s, s]), cocok: (t, s) => statusTransaksi(t) === s },
     baris: t => [
       pembeli(t), tanggal(t.created_at), paketTransaksi(t),
-      el('span', {}, rupiah(t.amount), t.metode === 'qris' && kecil('QRIS, disetujui manual'), t.metode === 'manual' && kecil('Manual, transfer atau tunai'), t.kode_promo && kecil(`Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)),
+      el('span', {}, rupiah(t.amount), t.metode === 'qris' && kecil('QRIS'), t.metode === 'manual' && kecil('Manual, transfer atau tunai'), t.kode_promo && kecil(`Promo ${t.kode_promo}, hemat ${rupiah(t.potongan)}`)),
       el('td', { class: t.status === 'paid' ? 'lulus' : '' }, statusTransaksi(t)),
       aksiBaris(t.metode === 'qris' ? t.status !== 'paid' && !perluDisetujui(t) && tautan('Setujui', () => putuskan(t, true))
         : t.status !== 'paid' ? !t.metode && tautan('Cek ke Midtrans', () => sinkron(t)) : t.access_token && tautan('Salin link ujian', e => salinLink(t, e.currentTarget)),
@@ -256,6 +256,7 @@ const MUAT = {
     teksBayar = await bacaQr(r.gambar);
     return pratinjauBayar(r.gambar, 'QRIS paket yang tersimpan.', teksBayar ? 'QR ini bisa memakai nominal otomatis. Tekan Simpan pembayaran untuk mengaktifkannya.' : QR_TAK_TERBACA, !teksBayar);
   }),
+  acc: () => isi('isiAcc', async () => tampilAcc(await admin('adminKabar'))),
   qris: () => isi('isiQris', async () => {
     const { gambar } = await API.panggil('qris');
     $('formQris').querySelector('[type=submit]').textContent = gambar ? 'Ganti QRIS' : 'Simpan QRIS';
@@ -296,7 +297,7 @@ const MUAT = {
   hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
   member: () => DAFTAR.member.muat(() => admin('adminMember'))
 };
-document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') MUAT.bayar(); }));
+document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') { MUAT.bayar(); MUAT.acc(); } }));
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
 
 // ---------- paket ----------
@@ -733,6 +734,53 @@ $('formBayar').onsubmit = e => {
     await MUAT.bayar();
   });
 };
+
+// ---------- ACC otomatis dari notifikasi HP ----------
+const HASIL_KABAR = { lunas: 'Cocok, kuota ditambahkan', sudah: 'Pesanannya sudah lunas sebelumnya', tak_cocok: 'Tidak ada pesanan yang pas', ragu: 'Bukan uang masuk yang jelas, tidak diproses' };
+const salinan = (label, teks) => {
+  const id = 'salin' + label.replace(/\W/g, ''), kotak = el('textarea', { class: 'form-control', id, readonly: '', rows: teks.split('\n').length + 1, spellcheck: 'false' });
+  kotak.value = teks;
+  return el('div', { class: 'mb-3' }, el('label', { class: 'form-label', for: id }, label), kotak, el('button', { type: 'button', class: 'btn btn-garis mt-2', onclick: async e => {
+    const t = e.currentTarget;
+    try { await navigator.clipboard.writeText(teks); t.textContent = 'Tersalin'; } catch { kotak.select(); t.textContent = 'Salin manual'; }
+  } }, 'Salin'));
+};
+function tampilAcc(r, kunci) {
+  const status = !r.aktif ? 'Belum aktif. Semua pembayaran QRIS menunggu persetujuan kamu.'
+    : r.terakhir ? `Aktif. HP terakhir mengirim kabar ${tanggal(r.terakhir)}.` : 'Kunci sudah dibuat, tetapi HP belum pernah mengirim kabar.';
+  return el('div', {}, el('p', { class: 'fw-bold' }, status),
+    kunci && el('div', {}, el('p', { class: 'perhatian' }, 'Kunci ini hanya tampil sekali. Jangan dibagikan, karena pemegangnya bisa menyetujui pesanan.'),
+      el('ol', {}, ...[
+        'Pasang MacroDroid dari Play Store di HP yang ada aplikasi DANA-nya, lalu beri izin akses notifikasi.',
+        'Buat makro baru. Pemicu: Notifikasi diterima, pilih aplikasi DANA saja.',
+        'Tindakan: HTTP Request, metode POST. Tempel alamat di bawah, dan pilih jenis konten text/plain.',
+        'Tempel isi kiriman di bawah. Lalu ketuk tombol tiga titik, dan sisipkan judul notifikasi dan isi notifikasi di baris kedua.',
+        'Simpan, jalankan Uji tindakan sekali, lalu tekan Periksa sambungan di sini.',
+        'Matikan penghemat baterai untuk MacroDroid dan DANA supaya tetap jalan saat layar mati.'
+      ].map(x => el('li', { class: 'mb-2' }, x))),
+      salinan('Alamat', window.KONFIG.API_URL), salinan('Isi kiriman', `KABAR-HP ${kunci}\n`)),
+    el('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
+      el('button', { type: 'button', class: r.aktif ? 'btn btn-garis' : 'btn btn-utama', onclick: () => r.aktif ? tanyaHapus('Buat kunci baru?', 'Kunci di HP yang sekarang langsung tidak berlaku.', 'Isi kiriman di MacroDroid harus diganti dengan yang baru.', 'Buat kunci baru', buatKunciHp) : buatKunciHp().catch(e => kabar(e.message)) }, r.aktif ? 'Buat kunci baru' : 'Aktifkan ACC otomatis'),
+      r.aktif && el('button', { type: 'button', class: 'btn btn-garis', onclick: async () => {
+        try {
+          const baru = await admin('adminKabar');
+          $('isiAcc').replaceChildren(tampilAcc(baru, kunci));
+          kabar(baru.terakhir ? 'HP sudah tersambung.' : 'Belum ada kabar dari HP. Periksa alamat, isi kiriman, dan koneksi internetnya.');
+        } catch (e) { kabar(e.message); }
+      } }, 'Periksa sambungan'),
+      r.aktif && el('button', { type: 'button', class: 'btn btn-outline-danger', onclick: () => tanyaHapus('Matikan ACC otomatis?', 'Kunci di HP tidak berlaku lagi.', 'Pembayaran QRIS kembali menunggu persetujuan kamu.', 'Matikan', async () => {
+        await admin('adminKunciHp', { matikan: true });
+        kabar('ACC otomatis dimatikan.');
+        MUAT.acc();
+      }) }, 'Matikan')),
+    r.daftar.length > 0 && el('h3', { class: 'h5' }, 'Kabar terbaru dari HP'),
+    r.daftar.length > 0 && tabel(['Waktu', 'Isi notifikasi', 'Hasil'], r.daftar.map(k => [tanggal(k.waktu), k.teks, el('span', {}, HASIL_KABAR[k.hasil] || k.hasil, k.order_id && kecil(k.order_id))])));
+}
+async function buatKunciHp() {
+  const { kunci } = await admin('adminKunciHp');
+  kabar('Kunci dibuat. Ikuti langkahnya di HP.');
+  $('isiAcc').replaceChildren(tampilAcc(await admin('adminKabar'), kunci));
+}
 
 // ---------- transaksi ----------
 const perluDisetujui = t => t.metode === 'qris' && t.status === 'pending' && Boolean(t.dikonfirmasi);

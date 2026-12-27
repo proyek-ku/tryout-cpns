@@ -245,8 +245,16 @@ test('promo: sekali per akun, batas pemakaian, kedaluwarsa, nonaktif, dan sisa b
   assert.ok(promo(w, { kode: 'MATI', status: 'nonaktif' }).ok);
   assert.ok(promo(w, { kode: 'HABIS', jenis: 'rupiah', besar: 15000 }).ok);
   for (const k of ['LAMA', 'MATI', 'TIDAKADA']) assert.equal(kode(beli(w, { token: lain, kode_promo: k })), 'PROMO');
-  assert.equal(kode(beli(w, { token: lain, package_id: 'MEMBER-1X', kode_promo: 'HABIS' })), 'PROMO'); // sisa Rp0
+  beli(w, { token: lain, package_id: 'MEMBER-1X', kode_promo: 'HABIS' });
+  const t = w.baris('Transactions').at(-1); assert.deepEqual([t.amount, t.potongan], [1000, 14000]); // potongan penuh menyisakan Rp1.000
   assert.ok(beli(w, { token: lain, package_id: 'MEMBER-5X', kode_promo: 'HABIS' }).ok);
+});
+test('promo: kode 99% dan 100% menjadikan semua paket Rp1.000', () => {
+  const w = siap(); w.member = member(w); const harga = k => w.post({ action: 'cekPromo', token: w.member, kode: k }).data.harga;
+  for (const besar of [99, 100]) {
+    assert.ok(promo(w, { kode: 'KHUSUS', besar }).ok);
+    assert.deepEqual(harga('KHUSUS'), { 'MEMBER-1X': 1000, 'MEMBER-5X': 1000, 'MEMBER-10X': 1000 });
+  }
 });
 test('promo: checkout ulang dengan pesanan sendiri yang masih menunggu tidak terblokir', () => {
   const w = siap(); assert.ok(promo(w, { maks_pakai: 1 }).ok);
@@ -466,6 +474,54 @@ test('QRIS paket: kuota hanya bertambah setelah admin setuju, dan hanya sekali',
   assert.equal(kode(putuskan(w, t.order_id)), 'TRANSAKSI'); assert.equal(kode(putuskan(w, t.order_id, false)), 'TRANSAKSI');
   assert.equal(konfirmasi(w, t.order_id).data.status, 'paid'); assert.equal(kuota(w), 5);
   assert.equal(cekBayar(w, t).data.status, 'paid');
+});
+// ---------- ACC otomatis dari notifikasi HP ----------
+const rp = n => 'Rp' + String(n).replace(/\B(?=(\d{3})+$)/g, '.');
+const kunciHp = w => w.post({ action: 'adminKunciHp', token: adminBaru(w) }).data.kunci;
+const kabarHp = (w, kunci, teks) => w.post(`KABAR-HP ${kunci}\n${teks}`);
+const catatan = w => w.post({ action: 'adminKabar', token: adminBaru(w) }).data;
+
+test('ACC otomatis: nominal yang sama persis melunasi satu kali, kiriman ulang tidak menambah kuota', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const kunci = kunciHp(w); assert.match(kunci, /^[0-9a-f]{40}$/);
+  const t = beli(w, { package_id: 'MEMBER-5X' }).data, acc = () => w.post({ action: 'qrisPaket', token: w.member, order_id: t.order_id }).data.acc_otomatis;
+  assert.equal(acc(), false); assert.equal(kabarHp(w, kunci, 'tes sambungan').isi, 'tersambung'); assert.equal(acc(), true); assert.equal(catatan(w).daftar.length, 0);
+  assert.equal(kabarHp(w, kunci, `DANA Bisnis\nKamu "menerima" pembayaran ${rp(t.amount + 1)} dari BUDI`).isi, 'tak_cocok'); assert.equal(kuota(w), 0);
+  assert.equal(kabarHp(w, kunci, `DANA Bisnis\nKamu "menerima" pembayaran ${rp(t.amount)} dari BUDI`).isi, 'lunas');
+  assert.deepEqual([kuota(w), cekBayar(w, t).data.status], [5, 'paid']);
+  assert.equal(kabarHp(w, kunci, `Kamu menerima ${rp(t.amount)}`).isi, 'sudah'); assert.equal(kuota(w), 5);
+  assert.equal(kode(putuskan(w, t.order_id)), 'TRANSAKSI'); assert.equal(kuota(w), 5);
+  assert.deepEqual(catatan(w).daftar.map(k => k.hasil), ['sudah', 'lunas', 'tak_cocok']); assert.equal(catatan(w).daftar[1].order_id, t.order_id);
+});
+test('ACC otomatis: kunci salah, belum aktif, diganti, atau dimatikan tidak melunasi apa pun, dan kuncinya tidak pernah dibaca ulang', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const t = beli(w).data, isi = `Kamu menerima ${rp(t.amount)}`;
+  for (const k of ['', 'null', 'undefined', 'x']) assert.equal(kabarHp(w, k, isi).isi, 'kunci salah');
+  for (const action of ['adminKunciHp', 'adminKabar']) assert.equal(kode(w.post({ action, token: w.member })), 'LOGIN');
+  const lama = kunciHp(w), baru = kunciHp(w); assert.notEqual(lama, baru); assert.equal(kabarHp(w, lama, isi).isi, 'kunci salah');
+  assert.ok(!JSON.stringify([catatan(w), w.sheets]).includes(baru));
+  assert.equal(w.post({ action: 'adminKunciHp', token: adminBaru(w), matikan: true }).data.kunci, ''); assert.equal(catatan(w).aktif, false);
+  for (const k of [baru, '']) assert.equal(kabarHp(w, k, isi).isi, 'kunci salah');
+  assert.equal(kuota(w), 0);
+});
+test('ACC otomatis: permintaan uang, uang keluar, iklan, dan lebih dari satu nominal hanya dicatat', () => {
+  const w = siap(); aturBayar(w); w.member = member(w); const t = beli(w).data, n = rp(t.amount), kunci = kunciHp(w);
+  for (const teks of [`BUDI meminta ${n} dari kamu, menunggu diterima`, `Kamu mengirim ${n}, sudah diterima BUDI`, `Kamu membayar ${n}`, `Klaim bonus ${n} masuk ke saldo`, `Kamu menerima Rp1 dari BUDI: ${n}`, `Pembayaran ${n} gagal diterima`, n]) {
+    assert.equal(kabarHp(w, kunci, teks).isi, 'ragu', teks);
+  }
+  assert.equal(kuota(w), 0); assert.equal(putuskan(w, t.order_id).data.status, 'paid'); // admin tetap bisa menyetujui
+});
+test('ACC otomatis: hanya pesanan QRIS yang masih baru dan tidak ditolak', () => {
+  const w = siap(), m = beli(w).data; aturBayar(w); const kunci = kunciHp(w);
+  assert.equal(kabarHp(w, kunci, 'Kamu menerima Rp15.000').isi, 'tak_cocok'); // pesanan Midtrans
+  assert.equal(w.baris('Transactions').find(x => x.order_id === m.order_id).status, 'pending');
+  const a = beli(w).data; putuskan(w, a.order_id, false); assert.equal(kabarHp(w, kunci, `Kamu menerima ${rp(a.amount)}`).isi, 'tak_cocok');
+  const b = beli(w).data; w.geser = 26 * 3600e3; cekBayar(w, b); assert.equal(cekBayar(w, b).data.status, 'expire');
+  assert.equal(kabarHp(w, kunci, `Kamu menerima ${rp(b.amount)}`).isi, 'lunas'); // telat bayar sehari masih dikenali
+  w.member = w.post({ action: 'login', email: 'sari@mail.com', password: 'password1' }).data.token; const c = beli(w, { package_id: 'MEMBER-5X' }).data; w.geser += 4 * 86400e3; assert.equal(kabarHp(w, kunci, `Kamu menerima ${rp(c.amount)}`).isi, 'tak_cocok');
+});
+test('ACC otomatis: membaca berbagai tulisan rupiah', () => {
+  const w = siap(), n = t => [...w.ctx.nominalDi_(t)];
+  assert.deepEqual(n('Rp48.332'), [48332]); assert.deepEqual(n('Rp 48.332,00'), [48332]); assert.deepEqual(n('IDR 48,332.00'), [48332]); assert.deepEqual(n('Rp. 1015.'), [1015]);
+  assert.deepEqual(n('Rp100.250, saldo Rp1.500.000'), [100250, 1500000]); assert.deepEqual(n('Rp5.000 dan Rp5000'), [5000]); assert.deepEqual(n('kode 48332'), []);
 });
 test('QRIS paket: pesanan Midtrans dan kuis tamu tidak bisa disetujui manual', () => {
   const w = siap(), m = beli(w).data; tamu(w); aturBayar(w);

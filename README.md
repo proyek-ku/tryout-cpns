@@ -66,6 +66,22 @@ Dipilih di panel admin, tab Pembayaran.
 - **Midtrans**: status lunas datang dari webhook, kuota bertambah otomatis.
 - **QRIS saya**: pembeli membayar ke QRIS pemilik dengan nominal unik, lalu menekan "Saya sudah bayar". Kuota bertambah setelah admin menekan Setujui di tab Transaksi. Cocokkan nominal dengan uang yang benar-benar masuk, bukan dengan tangkapan layar. QRIS paket terpisah dari QRIS bayar ikhlas.
 
+### ACC otomatis dari notifikasi HP
+
+QRIS statis tidak punya webhook. Sebagai gantinya, HP Android yang menerima notifikasi uang masuk bisa meneruskannya ke backend, lalu pesanan dengan nominal unik yang sama langsung lunas.
+
+1. Panel admin > Pembayaran > **Aktifkan ACC otomatis**. Kuncinya hanya tampil sekali.
+2. Di HP, buat makro MacroDroid: pemicu notifikasi diterima dari aplikasi DANA, tindakan HTTP Request `POST` ke URL `/exec` dengan jenis konten `text/plain`:
+
+   ```
+   KABAR-HP <kunci>
+   <judul notifikasi> <isi notifikasi>
+   ```
+
+3. Tekan **Periksa sambungan** di panel admin.
+
+Notifikasi dicatat di tab `Kabar`. Yang tidak cocok, memuat lebih dari satu nominal, atau bukan kalimat uang masuk tidak melunasi apa pun, dan tetap bisa disetujui manual. Kalau HP mati atau tidak ada internet, persetujuan manual tetap berlaku.
+
 Pesanan yang sudah dibuat tetap memakai cara bayar semula walaupun pilihannya diganti.
 
 Pembayaran lewat transfer atau tunai dicatat dengan tombol **Tambah pesanan manual** di tab Transaksi. Pesanannya langsung lunas dan kuota member bertambah, jadi catat hanya setelah uangnya diterima.
