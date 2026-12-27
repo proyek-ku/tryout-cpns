@@ -469,3 +469,6 @@ body:has(#layarSoal:not([hidden])) { background: #e4e9f0; }
 /* Profil */
 .profil-bagian + .profil-bagian { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--garis); }
 .btn-profil { --bs-btn-color: #fff; --bs-btn-border-color: rgba(255, 255, 255, .7); --bs-btn-hover-color: var(--biru); --bs-btn-hover-bg: #fff; --bs-btn-hover-border-color: #fff; --bs-btn-active-color: var(--biru); --bs-btn-active-bg: #fff; margin-top: .8rem; }
+#ketLink { white-space: pre-line; overflow-wrap: anywhere; }
+#pesanLink { overflow-wrap: anywhere; }
+.modal-body .d-grid .btn { justify-content: center; text-align: center; }

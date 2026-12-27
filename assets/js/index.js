@@ -175,6 +175,7 @@ function aturModeAkun() {
   f.querySelector('[type=submit]').textContent = modeDaftar ? 'Buat akun' : 'Masuk';
   $('gantiMode').textContent = modeDaftar ? 'Sudah memiliki akun? Masuk' : 'Belum memiliki akun? Daftar';
   f.querySelectorAll('.khusus-daftar').forEach(x => { x.hidden = !modeDaftar; });
+  f.querySelector('.khusus-masuk').hidden = modeDaftar;
   $('akunSandi').autocomplete = modeDaftar ? 'new-password' : 'current-password';
   pesanSalah(f, '');
 }
@@ -227,6 +228,63 @@ function keluar() {
   $('btnKeluar').hidden = true;
   gambarPaket();
 }
+// ---------- lupa kata sandi ----------
+/** Bootstrap tidak mendukung dua dialog sekaligus, jadi yang kedua dibuka setelah yang pertama benar-benar tertutup. */
+function gantiModal(dari, ke) {
+  $(dari).addEventListener('hidden.bs.modal', () => modal(ke).show(), { once: true });
+  modal(dari).hide();
+}
+function siapkanLupa(email) {
+  pesanSalah($('formLupa'), '');
+  $('lupaEmail').value = email;
+  $('isiLupa').hidden = $('kakiLupa').hidden = false;
+  $('hasilLupa').hidden = true;
+}
+$('btnLupa').onclick = () => { siapkanLupa($('akunEmail').value.trim()); gantiModal('modalAkun', 'modalLupa'); };
+$('btnAjukanLagi').onclick = () => { siapkanLupa(''); gantiModal('modalReset', 'modalLupa'); };
+$('formLupa').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget, email = $('lupaEmail').value.trim();
+  jalankan(f, f.querySelector('[type=submit]'), 'Mengirim...', async () => {
+    const { kontak } = await API.panggil('ajukanReset', { email });
+    $('isiLupa').hidden = $('kakiLupa').hidden = true;
+    $('hasilLupa').hidden = false;
+    $('kontakLupa').hidden = !kontak.wa && !kontak.tiktok;
+    isiKontak(kontak, `Halo Admin Tryout CPNS, saya lupa kata sandi dan sudah mengajukan reset.\nEmail akun: ${email}`, 'Lupa');
+  });
+};
+let tokenReset = null;
+/** Link dari admin: ./#reset=TOKEN. Tokennya langsung dihapus dari alamat supaya tidak tertinggal di riwayat browser. */
+function bacaLinkReset() {
+  const m = location.hash.match(/^#reset=([\w.=-]+)$/);
+  if (!m) return;
+  tokenReset = m[1];
+  history.replaceState(history.state, '', location.pathname + location.search);
+  $('formReset').reset();
+  pesanSalah($('formReset'), '');
+  $('btnAjukanLagi').hidden = true;
+  modal('modalReset').show();
+}
+addEventListener('hashchange', bacaLinkReset);
+$('formReset').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menyimpan...', async () => {
+    if ($('rsBaru').value !== $('rsUlang').value) throw new Error('Kata sandi baru dan pengulangannya belum sama.');
+    let r;
+    try { r = await API.panggil('resetSandi', { token_reset: tokenReset, password_baru: $('rsBaru').value }); } catch (salah) {
+      $('btnAjukanLagi').hidden = salah.kode !== 'TAUTAN';
+      throw salah;
+    }
+    tokenReset = null;
+    f.reset();
+    Simpan.tulis('token', r.token);
+    modal('modalReset').hide();
+    masuk(r.profil);
+    bilah('Kata sandi baru sudah tersimpan dan Anda sudah masuk.', ['Tutup', () => bilah('')]);
+  });
+};
+
 // ---------- profil ----------
 $('btnProfil').onclick = () => {
   for (const id of ['formProfil', 'formGantiSandi', 'formHapusAkun']) { $(id).reset(); pesanSalah($(id), ''); }
@@ -590,18 +648,22 @@ const adaKontak = () => Boolean(profil?.kontak && (profil.kontak.wa || profil.ko
 const tombolAdmin = o => adaKontak() ? [['Hubungi admin', () => bukaKontak(o)]] : [];
 /** WhatsApp bisa dibuka dengan pesan terisi. TikTok tidak, jadi pesannya disalin dan peserta menempelkannya sendiri. */
 function bukaKontak(o) {
-  const { wa, tiktok } = profil.kontak, pesan = ['Halo Admin Tryout CPNS, saya sudah membayar tetapi kuota saya belum bertambah.', 'Nama: ' + profil.nama, 'Paket: ' + o.nama_paket, 'Nominal: ' + rupiah(o.amount), 'Nomor pesanan: ' + o.order_id].join('\n');
-  $('pesanKontak').textContent = pesan;
-  $('ketKontak').textContent = '';
+  isiKontak(profil.kontak, ['Halo Admin Tryout CPNS, saya sudah membayar tetapi kuota saya belum bertambah.', 'Nama: ' + profil.nama, 'Paket: ' + o.nama_paket, 'Nominal: ' + rupiah(o.amount), 'Nomor pesanan: ' + o.order_id].join('\n'), 'Kontak');
+  modal('modalKontak').show();
+}
+/** akhiran = nama wadahnya: pesanKontak, tombolKontak, ketKontak, atau yang berakhiran Lupa. */
+function isiKontak({ wa, tiktok }, pesan, akhiran) {
+  const ket = $('ket' + akhiran);
+  $('pesan' + akhiran).textContent = pesan;
+  ket.textContent = '';
   const tautan = (teks, href, gaya, onclick) => el('a', { class: 'btn ' + gaya, href, target: '_blank', rel: 'noopener', onclick }, teks);
-  $('tombolKontak').replaceChildren(...[
+  $('tombol' + akhiran).replaceChildren(...[
     wa && tautan('Kirim lewat WhatsApp', `https://wa.me/${wa}?text=${encodeURIComponent(pesan)}`, 'btn-utama'),
     tiktok && tautan('Salin pesan dan buka TikTok', 'https://www.tiktok.com/@' + tiktok, wa ? 'btn-garis' : 'btn-utama', () => {
-      navigator.clipboard?.writeText(pesan).then(() => { $('ketKontak').textContent = `Pesan sudah disalin. Di profil @${tiktok}, ketuk Pesan, lalu tempelkan.`; },
-        () => { $('ketKontak').textContent = 'Pesan tidak dapat disalin otomatis. Silakan salin tulisan di atas.'; });
+      navigator.clipboard?.writeText(pesan).then(() => { ket.textContent = `Pesan sudah disalin. Di profil @${tiktok}, ketuk Pesan, lalu tempelkan.`; },
+        () => { ket.textContent = 'Pesan tidak dapat disalin otomatis. Silakan salin tulisan di atas.'; });
     })
   ].filter(Boolean));
-  modal('modalKontak').show();
 }
 
 /** Dibatalkan juga di server, supaya tidak tersisa di riwayat pembelian. Kalau gagal, pesanannya hilang sendiri setelah 24 jam. */
@@ -674,3 +736,4 @@ addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 gambarContoh();
 muatPaket().then(segarkanProfil);
 if (Simpan.baca('pesanan')) { tampilPesanan(); pantau(); } else tampilSiap();
+bacaLinkReset();

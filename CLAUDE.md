@@ -10,7 +10,7 @@ Domain `bang-andre.my.id` ada di DomaiNesia: catatan DNS `CNAME trycpns -> proye
 
 - Frontend: HTML + Bootstrap 5.3.3 + JavaScript biasa, tanpa build step. GitHub Pages dari root `main`.
 - Backend: `apps-script/Code.gs`, satu Web App Google Apps Script. Semua permintaan POST JSON `{action, ...}`.
-- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings Promos`. Kolom baru selalu ditambahkan di akhir `SKEMA`; `setupDatabase` menambahkannya ke tab lama.
+- Database: Google Sheets, tab `Users Packages Questions Transactions Results Sessions Settings Kabar Reset Promos`. Kolom baru selalu ditambahkan di akhir `SKEMA`; `setupDatabase` menambahkannya ke tab lama.
 - Pembayaran paket member: dipilih admin di tab Pembayaran (`metode_bayar` di `Settings`). `midtrans` = Snap, masih **Sandbox**, menunggu akun Production disetujui. `qris` = QRIS milik Andre dengan nominal unik, disetujui manual di tab Transaksi. Selain itu admin bisa mencatat pesanan `manual` (transfer atau tunai) kapan saja.
 
 Tipe paket (kolom `tipe` di `Packages`):
@@ -41,8 +41,9 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Import soal dari Word dan `.txt`, termasuk gambar (`assets/js/baca-word.js`).
 - [x] Grup soal, kocok per paket (`kocok` di `Packages`: `TWK TIU TKP OPSI`), dan salin soal ke kuis lain. Tesnya di `tests/kelola.test.js`.
 - [x] Riwayat pembelian di dashboard member (`riwayatBeli_`), termasuk melanjutkan pembayaran yang belum selesai.
-- [x] Kontak admin (WhatsApp dan TikTok) untuk pembayaran yang belum terverifikasi: `kontak_`, diisi Andre di tab Pembayaran, hanya dikirim ke member yang sudah masuk. Jangan menulis nomornya di repo.
+- [x] Kontak admin (WhatsApp dan TikTok) untuk pembayaran yang belum terverifikasi: `kontak_`, diisi Andre di tab Pembayaran, dikirim ke member yang sudah masuk dan sebagai jawaban pengajuan reset kata sandi. Jangan menulis nomornya di repo atau di halaman.
 - [x] Profil: member mengubah data, kata sandi, dan menghapus akunnya sendiri (`simpanProfil_`, `gantiSandi_`, `hapusAkun_`). Admin mengganti username dan password lewat tombol Akun admin (`adminSimpanProfil_`, tetap di Script Properties). Kata sandi yang salah memakai kode `SANDI`, bukan `LOGIN`, supaya sesinya tidak berakhir.
+- [x] Lupa kata sandi: peserta mengajukan (`ajukanReset_`, tab `Reset`), admin membuat link sekali pakai di tab Member (`adminLinkReset_`), peserta membuat kata sandinya sendiri (`resetSandi_`).
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 
@@ -83,6 +84,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - Pesanan member yang tidak dibayar (`takDibayar_`) disembunyikan dari member dan admin setelah 24 jam, dan barisnya baru dihapus setelah 7 hari (`hapusTakDibayar_`). Jangan dipercepat: selama itu uang yang telat masuk masih dicocokkan, dan nominal uniknya tidak boleh dipakai pesanan lain.
 - Bootstrap, font, jsQR, dan qrcode-generator disimpan di `assets/pustaka/`, jangan dikembalikan ke CDN: 28 Desember 2026 jsdelivr tidak bisa dibuka dari jaringan pemilik, dan QRIS bernominal diam-diam berubah menjadi QRIS biasa. Nama berkasnya memuat versi, jadi ganti namanya kalau versinya diganti. jsQR dan qrcode-generator dimuat saat dibutuhkan lewat `muatSkrip()`.
 - Token admin memuat sidik jari username dan password (`subAdmin_`). Mengganti salah satunya, dari panel atau dari Script Properties, mengeluarkan semua sesi admin.
+- Link reset hanya dikirim ke WhatsApp atau email yang tercatat di akun, jangan ke kontak yang diketik peminta. Jawaban `ajukanReset_` harus sama untuk email yang tidak terdaftar. Link mati sendiri setelah dipakai karena tokennya memuat `sidikSandi_`.
 - Teks ke sheet diberi awalan apostrof oleh `sel_()` supaya tidak jadi rumus, tanggal, atau kehilangan nol.
 
 ## Perintah

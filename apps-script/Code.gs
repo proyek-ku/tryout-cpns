@@ -23,6 +23,7 @@ var KONFIG = {
   TOLERANSI_KIRIM_MENIT: 15,   // jawaban masih diterima sekian menit setelah waktu habis
   UMUR_TOKEN_MEMBER_JAM: 24 * 7,
   UMUR_TOKEN_ADMIN_JAM: 8,
+  UMUR_LINK_RESET_JAM: 24,
   ITERASI_HASH: 300,
   MAKS_GAGAL_LOGIN: 5,
   BLOKIR_LOGIN_DETIK: 900,
@@ -55,6 +56,8 @@ var SKEMA = {
   Settings: ['kunci', 'nilai'],
   // Notifikasi uang masuk yang diteruskan HP pemilik. hasil: lunas, sudah, ragu, atau tak_cocok.
   Kabar: ['waktu', 'teks', 'nominal', 'hasil', 'order_id'],
+  // Member yang meminta reset kata sandi, paling banyak satu baris per akun. dikirim = waktu admin membuat linknya.
+  Reset: ['user_id', 'created_at', 'dikirim'],
   // jenis persen/rupiah. package_id kosong = semua paket kuota. maks_pakai 0 = tanpa batas. berlaku_sampai yyyy-MM-dd atau kosong.
   Promos: ['kode', 'jenis', 'besar', 'package_id', 'maks_pakai', 'berlaku_sampai', 'status', 'created_at']
 };
@@ -131,6 +134,8 @@ var AKSI_PUBLIK = {
   registrasi: registrasi_,
   login: login_,
   adminLogin: adminLogin_,
+  ajukanReset: ajukanReset_,
+  resetSandi: resetSandi_,
   checkoutGuest: checkoutGuest_,
   cekPembayaran: cekPembayaran_,
   muatUjian: muatUjian_,
@@ -172,6 +177,9 @@ var AKSI_ADMIN = {
   adminSimpanMember: adminSimpanMember_,
   adminSandiMember: adminSandiMember_,
   adminHapusMember: adminHapusMember_,
+  adminReset: adminReset_,
+  adminLinkReset: adminLinkReset_,
+  adminAbaikanReset: adminAbaikanReset_,
   adminSoal: adminSoal_,
   adminImportSoal: adminImportSoal_,
   adminUbahSoal: adminUbahSoal_,
@@ -863,7 +871,10 @@ function gantiSandi_(b, userId) {
   var baru = sandiBaru_(b.password_baru);
   sandiMember_(ambilUser_(userId), b.password_lama);
   var hash = hashSandi_(baru);
-  denganKunci_(function () { tabel_('Users').ubah(ambilUser_(userId), { password_hash: hash }); });
+  denganKunci_(function () {
+    tabel_('Users').ubah(ambilUser_(userId), { password_hash: hash });
+    hapusReset_(userId);
+  });
   return { tersimpan: true };
 }
 
@@ -875,13 +886,93 @@ function hapusAkun_(b, userId) {
     var diperiksa = tabel_('Transactions').semua().some(function (t) { return t.user_id === userId && t.status === 'pending' && t.dikonfirmasi; });
     if (diperiksa) gagal_('PESANAN', 'Pembayaran Anda masih diperiksa admin. Silakan tunggu sampai selesai sebelum menghapus akun.');
     tabel_('Users').hapus(ambilUser_(userId));
+    hapusReset_(userId);
     return { terhapus: true };
   });
 }
 
+// ---------- lupa kata sandi ----------
+// Peserta mengajukan, admin membuat link sekali pakai, dan mengirimnya ke WhatsApp atau email yang TERDAFTAR di akun itu.
+// Dengan begitu orang yang hanya mengaku pemilik akun tidak mendapat apa-apa.
+
+/** Jawabannya sama untuk email yang terdaftar maupun tidak, supaya tidak bisa dipakai mengecek siapa saja yang punya akun. */
+function ajukanReset_(b) {
+  var email = email_(b.email, true), cache = CacheService.getScriptCache(), kunci = 'reset:' + hmac_(email, 'reset');
+  if (!cache.get(kunci)) {
+    denganKunci_(function () {
+      var u = tabel_('Users').cari('email', email);
+      if (!u) return;
+      if (!bukaDatabase_().getSheetByName('Reset')) setupDatabase();
+      var t = tabel_('Reset'), lama = t.cari('user_id', u.user_id), isi = { created_at: iso_(new Date()), dikirim: '' };
+      if (lama) t.ubah(lama, isi);
+      else t.tambah([Object.assign({ user_id: u.user_id }, isi)]);
+    });
+    cache.put(kunci, '1', 600);
+  }
+  return { kontak: kontak_() };
+}
+
+/** Harus dipanggil di dalam denganKunci_. */
+function hapusReset_(userId) {
+  if (!bukaDatabase_().getSheetByName('Reset')) return;
+  var t = tabel_('Reset'), o = t.cari('user_id', userId);
+  if (o) t.hapus(o);
+}
+
+/** Ikut berubah saat kata sandinya diganti, jadi satu link reset hanya bisa dipakai sekali. */
+function sidikSandi_(u) { return hmac_(u.password_hash, wajibProp_('TOKEN_SECRET')).slice(0, 16); }
+
+function resetSandi_(b) {
+  var hash = hashSandi_(sandiBaru_(b.password_baru)), sub;
+  var basi = function () { gagal_('TAUTAN', 'Tautan ini sudah tidak berlaku. Silakan ajukan reset kata sandi kembali.'); };
+  try {
+    sub = bacaToken_(b.token_reset, 'reset').split('.');
+  } catch (e) {
+    if (e.kode) basi();
+    throw e;
+  }
+  var u = denganKunci_(function () {
+    var t = tabel_('Users'), o = t.cari('user_id', sub[0]);
+    if (!o || !samaAman_(sidikSandi_(o), sub[1])) basi();
+    t.ubah(o, { password_hash: hash });
+    hapusReset_(o.user_id);
+    return o;
+  });
+  CacheService.getScriptCache().remove(kunciGagal_('m:' + u.email)); // blokir karena salah kata sandi ikut dibuka
+  return sesiMember_(u);
+}
+
+function adminReset_() {
+  if (!bukaDatabase_().getSheetByName('Reset')) return [];
+  var user = {};
+  tabel_('Users').semua().forEach(function (u) { user[u.user_id] = u; });
+  return tabel_('Reset').semua().filter(function (r) { return user[r.user_id]; }).map(function (r) {
+    var u = user[r.user_id];
+    return { user_id: u.user_id, nama: u.nama, email: u.email, no_wa: u.no_wa, created_at: r.created_at, dikirim: r.dikirim };
+  }).reverse();
+}
+
+/** Bisa juga untuk member yang tidak mengajukan. Kontaknya diambil dari akun, bukan dari permintaan. */
+function adminLinkReset_(b) {
+  return denganKunci_(function () {
+    var u = cariWajib_(tabel_('Users'), 'user_id', b.user_id, 'MEMBER', 'Member tidak ditemukan.');
+    var t = bukaDatabase_().getSheetByName('Reset') && tabel_('Reset'), r = t && t.cari('user_id', u.user_id);
+    if (r) t.ubah(r, { dikirim: iso_(new Date()) });
+    return {
+      nama: u.nama, email: u.email, no_wa: u.no_wa, wa: waInternasional_(u.no_wa), jam: KONFIG.UMUR_LINK_RESET_JAM,
+      token_reset: buatToken_(u.user_id + '.' + sidikSandi_(u), 'reset', KONFIG.UMUR_LINK_RESET_JAM)
+    };
+  });
+}
+
+function adminAbaikanReset_(b) {
+  denganKunci_(function () { hapusReset_(String(b.user_id || '')); });
+  return { terhapus: true };
+}
+
 /**
- * Kontak admin untuk pembayaran yang belum terverifikasi. Hanya dikirim ke member yang sudah masuk, supaya nomornya tidak
- * terbaca umum. Disimpan di cache karena tab Settings juga memuat gambar QRIS yang besar.
+ * Kontak admin untuk pembayaran yang belum terverifikasi dan lupa kata sandi. Hanya dikirim ke member yang sudah masuk dan
+ * sebagai jawaban pengajuan reset, tidak pernah ikut di halaman, supaya nomornya tidak mudah dipanen. Disimpan di cache karena tab Settings juga memuat gambar QRIS yang besar.
  */
 function kontak_() {
   var cache = CacheService.getScriptCache(), ada = cache.get('kontak');
@@ -893,8 +984,7 @@ function kontak_() {
 
 /** Kosong = tombolnya tidak tampil. Nomor disimpan dalam format wa.me: kode negara tanpa + dan tanpa nol di depan. */
 function adminSimpanKontak_(b) {
-  var wa = wa_(b.wa).replace(/^\+/, '').replace(/^0/, '62');
-  if (/^8\d{8,}$/.test(wa)) wa = '62' + wa;
+  var wa = waInternasional_(b.wa);
   if (wa && !/^[1-9]\d{9,14}$/.test(wa)) gagal_('INPUT', 'Nomor WhatsApp belum benar. Contoh: 081234567890.');
   var tiktok = String(b.tiktok || '').trim().replace(/^https?:\/\/(www\.|m\.)?tiktok\.com\//i, '').replace(/^@/, '').replace(/[\/?].*$/, '');
   if (tiktok && !/^[A-Za-z0-9._]{2,24}$/.test(tiktok)) gagal_('INPUT', 'Nama akun TikTok belum benar. Contoh: @namaakun.');
@@ -1655,6 +1745,7 @@ function adminSandiMember_(b) {
   var email = denganKunci_(function () {
     var t = tabel_('Users'), u = cariWajib_(t, 'user_id', b.user_id, 'MEMBER', 'Member tidak ditemukan.');
     t.ubah(u, { password_hash: hash });
+    hapusReset_(u.user_id);
     return u.email;
   });
   CacheService.getScriptCache().remove(kunciGagal_('m:' + email)); // blokir karena salah password ikut dibuka
@@ -1667,6 +1758,7 @@ function adminHapusMember_(b) {
     var t = tabel_('Users'), u = cariWajib_(t, 'user_id', b.user_id, 'MEMBER', 'Member tidak ditemukan.');
     if (adaUjianBerjalan_('user_id', u.user_id)) gagal_('MEMBER', 'Member ini sedang mengerjakan ujian. Coba lagi setelah ujiannya selesai.');
     t.hapus(u);
+    hapusReset_(u.user_id);
     return { terhapus: 1 };
   });
 }
@@ -2081,6 +2173,12 @@ function wa_(v) {
   var s = String(v || '').replace(/[\s\-().]/g, '');
   if (s && !/^\+?\d{9,15}$/.test(s)) gagal_('INPUT', 'Format nomor WhatsApp salah.');
   return s;
+}
+
+/** Format wa.me: kode negara tanpa + dan tanpa nol di depan. */
+function waInternasional_(v) {
+  var s = wa_(v).replace(/^\+/, '').replace(/^0/, '62');
+  return /^8\d{8,}$/.test(s) ? '62' + s : s;
 }
 
 function bulat_(v, label, min, maks) {

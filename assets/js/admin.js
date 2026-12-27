@@ -63,10 +63,11 @@ function keluar(pesan) {
 function tampil(masuk) {
   $('formMasuk').hidden = masuk;
   $('panel').hidden = $('btnKeluar').hidden = $('btnProfil').hidden = !masuk;
-  if (masuk) MUAT.paket().then(MUAT.transaksi); // jumlah yang menunggu persetujuan langsung terlihat di tab
+  if (masuk) MUAT.paket().then(MUAT.transaksi).then(muatReset); // jumlah yang menunggu langsung terlihat di tab
 }
 
 // ---------- akun admin ----------
+$('btnProfilMember').onclick = () => $('btnProfil').click();
 $('btnProfil').onclick = async e => {
   const t = e.currentTarget, f = $('formProfil');
   t.disabled = true;
@@ -278,7 +279,7 @@ const DAFTAR = {
     cari: 'Nama, email, atau WhatsApp', teks: m => [m.nama, m.email, m.no_wa].join(' '), kosong: 'Belum ada member. Tambahkan sendiri, atau tunggu peserta mendaftar.',
     baris: m => [
       el('span', {}, el('strong', {}, m.nama), kecil(m.email)), m.no_wa || '-', m.kuota_tryout, m.paket_aktif || '-', tanggal(m.created_at),
-      aksiBaris(tautan('Ubah', () => bukaMember(m)), tautan('Setel password', () => bukaSandi(m)), tautan('Hapus', () => hapusMember(m)))
+      aksiBaris(tautan('Ubah', () => bukaMember(m)), tautan('Kirim link reset', () => bukaLink(m)), tautan('Setel password', () => bukaSandi(m)), tautan('Hapus', () => hapusMember(m)))
     ]
   })
 };
@@ -333,7 +334,7 @@ const MUAT = {
       ])), el('h2', { class: 'h4 mt-5' }, 'Semua transaksi'));
   }),
   hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
-  member: () => DAFTAR.member.muat(() => admin('adminMember'))
+  member: () => { muatReset(); return DAFTAR.member.muat(() => admin('adminMember')); }
 };
 document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') { MUAT.bayar(); MUAT.acc(); MUAT.kontak(); } }));
 document.querySelectorAll('[data-segarkan]').forEach(b => { b.onclick = () => MUAT[b.dataset.segarkan](); });
@@ -1131,6 +1132,45 @@ pasangForm('formMember', 'modalMember', 'member', async ({ password, kuota_tryou
   await admin('adminSimpanMember', { member: d });
   return `Member ${d.nama} tersimpan.`;
 });
+// ---------- permintaan reset password ----------
+async function muatReset() {
+  let r;
+  try { r = await admin('adminReset'); } catch { return; } // daftar member tetap bisa dipakai
+  const baru = r.filter(x => !x.dikirim).length;
+  document.querySelector('[data-muat=member]').textContent = 'Member' + (baru ? ` (${baru})` : '');
+  $('isiReset').hidden = !r.length;
+  $('isiReset').replaceChildren(el('h2', { class: 'h4' }, 'Permintaan reset password'),
+    tabel(['Member', 'Diminta', 'Status', ''], r.map(x => [
+      pembeli(x), tanggal(x.created_at), x.dikirim ? `Link dibuat ${tanggal(x.dikirim)}, belum dipakai` : el('strong', {}, 'Belum dikirimi link'),
+      el('div', { class: 'd-flex gap-2' }, el('button', { type: 'button', class: 'btn btn-utama', onclick: () => bukaLink(x) }, x.dikirim ? 'Kirim lagi' : 'Kirim link'),
+        el('button', { type: 'button', class: 'btn btn-garis', onclick: async e => {
+          e.currentTarget.disabled = true;
+          try { await admin('adminAbaikanReset', { user_id: x.user_id }); } catch (salah) { kabar(salah.message); }
+          muatReset();
+        } }, 'Abaikan'))
+    ])), el('h2', { class: 'h4 mt-5' }, 'Semua member'));
+}
+/** Alamat kirimnya selalu dari data akun, bukan dari orang yang meminta. */
+async function bukaLink(m) {
+  let r;
+  kabar('');
+  try { r = await admin('adminLinkReset', { user_id: m.user_id }); } catch (e) { return kabar(e.message); }
+  const link = new URL('./#reset=' + r.token_reset, location.href).href;
+  const pesan = `Halo ${r.nama}, silakan buka tautan berikut untuk membuat kata sandi baru Tryout CPNS:\n${link}\n\nTautan berlaku ${r.jam} jam dan hanya untuk satu kali. Jika Anda tidak memintanya, abaikan pesan ini.`;
+  const kirim = (teks, href, gaya) => el('a', { class: 'btn ' + gaya, href, target: '_blank', rel: 'noopener' }, teks);
+  $('ketLink').textContent = `${r.nama}\nEmail terdaftar: ${r.email}\nWhatsApp terdaftar: ${r.no_wa || 'tidak ada, kirim lewat email saja'}`;
+  $('pesanLink').textContent = pesan;
+  $('tombolLink').replaceChildren(...[
+    r.wa && kirim('Kirim lewat WhatsApp', `https://wa.me/${r.wa}?text=${encodeURIComponent(pesan)}`, 'btn-utama'),
+    kirim('Kirim lewat email', `mailto:${encodeURIComponent(r.email).replace('%40', '@')}?subject=${encodeURIComponent('Reset kata sandi Tryout CPNS')}&body=${encodeURIComponent(pesan)}`, r.wa ? 'btn-garis' : 'btn-utama'),
+    el('button', { type: 'button', class: 'btn btn-garis', onclick: async e => {
+      const t = e.currentTarget;
+      try { await navigator.clipboard.writeText(pesan); t.textContent = 'Tersalin'; } catch { t.textContent = 'Salin manual dari kotak di atas'; }
+    } }, 'Salin pesan')
+  ].filter(Boolean));
+  modal('modalLink').show();
+  muatReset();
+}
 function bukaSandi(m) {
   sedangUbah = m;
   $('ketSandi').textContent = `${m.nama} (${m.email})`;

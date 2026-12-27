@@ -285,6 +285,29 @@ test('akun admin: ganti username dan password mematikan sesi admin yang lama', (
   assert.doesNotMatch(JSON.stringify(w.sheets), /rahasia-baru-1/);
 });
 
+// ---------- lupa kata sandi ----------
+test('lupa kata sandi: jawaban sama untuk email asing, link sekali pakai, dan blokir login ikut terbuka', () => {
+  const w = siap(), ajukan = email => w.post({ action: 'ajukanReset', email }), reset = (token_reset, password_baru = 'sandi-baru-3') => w.post({ action: 'resetSandi', token_reset, password_baru });
+  w.admin('adminSimpanKontak', { wa: '081200000000' });
+  assert.deepEqual(ajukan('SARI@mail.com').data, ajukan('asing@mail.com').data); assert.equal(ajukan('x').error.kode, 'INPUT');
+  ajukan('sari@mail.com'); assert.deepEqual(w.admin('adminReset').data.map(r => [r.email, r.no_wa, r.dikirim]), [['sari@mail.com', '081234567890', '']]);
+  for (let i = 0; i < 5; i++) masuk(w, 'sari@mail.com', 'salah'); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'BLOKIR');
+  const l = w.admin('adminLinkReset', { user_id: w.userId }).data; assert.equal(l.wa, '6281234567890'); assert.doesNotMatch(JSON.stringify(l), /v1\$/);
+  assert.ok(w.admin('adminReset').data[0].dikirim); assert.equal(kode(reset(l.token_reset, 'pendek')), 'INPUT');
+  for (const t of ['', 'ngawur.x', l.token_reset.slice(0, -1) + (l.token_reset.endsWith('a') ? 'b' : 'a'), w.token, w.post({ action: 'login', email: 'x@x.id', password: 'x' }).data]) assert.equal(kode(reset(t)), 'TAUTAN', String(t));
+  const r = reset(l.token_reset).data; assert.equal(r.profil.email, 'sari@mail.com'); assert.equal(w.post({ action: 'profil', token: r.token }).data.nama, r.profil.nama);
+  assert.ok(masuk(w, 'sari@mail.com', 'sandi-baru-3').ok); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'LOGIN');
+  assert.equal(kode(reset(l.token_reset, 'sandi-baru-4')), 'TAUTAN'); assert.equal(w.admin('adminReset').data.length, 0);
+});
+test('lupa kata sandi: link kedaluwarsa, tidak bisa dipakai sebagai token masuk, dan permintaan bisa diabaikan', () => {
+  const w = siap(), l = w.admin('adminLinkReset', { user_id: w.userId }).data.token_reset;
+  assert.equal(kode(w.post({ action: 'profil', token: l })), 'LOGIN'); assert.equal(kode(w.post({ action: 'adminMember', token: l })), 'LOGIN');
+  w.post({ action: 'ajukanReset', email: 'sari@mail.com' }); w.admin('adminAbaikanReset', { user_id: w.userId }); assert.equal(w.admin('adminReset').data.length, 0);
+  w.geser += 25 * 3600e3; assert.equal(kode(w.post({ action: 'resetSandi', token_reset: l, password_baru: 'sandi-baru-3' })), 'TAUTAN');
+  assert.ok(masuk(w, 'sari@mail.com', 'password1').ok);
+  assert.equal(kode(w.post({ action: 'adminLinkReset', user_id: w.userId })), 'LOGIN'); assert.equal(kode(w.member('adminLinkReset', { user_id: w.userId })), 'LOGIN');
+});
+
 // ---------- pencarian dan izin ----------
 test('pencarian di server menjangkau data yang tidak muat di daftar terbaru', () => {
   const w = siap(), isi = Array.from({ length: 1005 }, (_, i) => ({ order_id: 'T' + i, tipe: 'member', nama: i ? 'Orang ' + i : 'Si Pertama', package_id: 'MEMBER-1X', amount: 1, status: 'paid' }));

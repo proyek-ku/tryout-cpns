@@ -6,14 +6,14 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Admin Tryout CPNS</title>
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=20" type="image/svg+xml">
-<link href="assets/pustaka/bootstrap-5.3.3.min.css?v=20" rel="stylesheet">
-<link href="assets/css/style.css?v=20" rel="stylesheet">
+<link rel="icon" href="assets/img/logo.svg?v=21" type="image/svg+xml">
+<link href="assets/pustaka/bootstrap-5.3.3.min.css?v=21" rel="stylesheet">
+<link href="assets/css/style.css?v=21" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=20#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
+    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=21#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
     <div class="d-flex gap-2"><a class="btn btn-garis d-none d-sm-inline-flex align-items-center" href="./">Lihat website</a><button id="btnProfil" class="btn btn-garis" type="button" hidden>Akun admin</button><button id="btnKeluar" class="btn btn-garis" type="button" hidden>Keluar</button></div>
   </div>
 </header>
@@ -139,6 +139,8 @@ Pertanyaan?</pre>
       </section>
       <section class="tab-pane" id="tMember" role="tabpanel">
         <div class="kepala-tab"><h1 class="h3 mb-0">Member</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="member">Muat ulang</button><button class="btn btn-utama" type="button" id="btnMemberBaru">Tambah member</button></div></div>
+        <p class="d-flex flex-wrap align-items-center gap-2">Akun kamu sendiri sebagai admin: <button class="btn btn-garis" type="button" id="btnProfilMember">Ubah akun admin</button></p>
+        <div id="isiReset" hidden></div>
         <div id="isiMember"></div>
       </section>
       <section class="tab-pane" id="tQris" role="tabpanel">
@@ -319,6 +321,18 @@ Pertanyaan?</pre>
   </form></div>
 </div>
 
+<div class="modal fade" id="modalLink" tabindex="-1" aria-labelledby="judulLink" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><h2 class="modal-title h4" id="judulLink">Kirim link reset password</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body">
+      <p id="ketLink"></p>
+      <p id="pesanLink" class="pesan-kontak teks"></p>
+      <div id="tombolLink" class="d-grid gap-2 mb-3"></div>
+      <p class="perhatian mb-0">Kirim hanya ke nomor atau email di atas, karena itu yang terdaftar. Kalau yang meminta memakai nomor lain, jangan dikirim ke sana. Siapa pun yang memegang link ini bisa mengambil akunnya.</p>
+    </div>
+  </div></div>
+</div>
+
 <div class="modal fade" id="modalSandi" tabindex="-1" aria-labelledby="judulSandi" aria-hidden="true">
   <div class="modal-dialog"><form class="modal-content" id="formSandi" novalidate>
     <div class="modal-header"><h2 class="modal-title h4" id="judulSandi">Setel ulang password</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
@@ -360,12 +374,12 @@ Pertanyaan?</pre>
   </div></div>
 </div>
 
-<script src="assets/pustaka/bootstrap-5.3.3.bundle.min.js?v=20"></script>
-<script src="assets/js/config.js?v=20"></script>
-<script src="assets/js/api.js?v=20"></script>
-<script src="assets/js/parser-aiken.js?v=20"></script>
-<script src="assets/js/baca-word.js?v=20"></script>
-<script src="assets/js/kkm.js?v=20"></script>
-<script src="assets/js/admin.js?v=20"></script>
+<script src="assets/pustaka/bootstrap-5.3.3.bundle.min.js?v=21"></script>
+<script src="assets/js/config.js?v=21"></script>
+<script src="assets/js/api.js?v=21"></script>
+<script src="assets/js/parser-aiken.js?v=21"></script>
+<script src="assets/js/baca-word.js?v=21"></script>
+<script src="assets/js/kkm.js?v=21"></script>
+<script src="assets/js/admin.js?v=21"></script>
 </body>
 </html>
