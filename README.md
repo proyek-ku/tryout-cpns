@@ -20,7 +20,7 @@ tryout-cpns/
 │       ├── index.js
 │       ├── ujian.js
 │       ├── admin.js
-│       ├── kkm.js          KKM standar SKD dan peringatan paket
+│       ├── kkm.js          Passing Grade standar SKD dan peringatan paket
 │       ├── baca-word.js    membaca soal dan gambar dari Word (.docx) atau .txt
 │       └── parser-aiken.js parser format [TWK]/[TIU]/[TKP]
 ├── CLAUDE.md               catatan untuk Claude Code
@@ -87,11 +87,11 @@ Pesanan yang sudah dibuat tetap memakai cara bayar semula walaupun pilihannya di
 
 Pembayaran lewat transfer atau tunai dicatat dengan tombol **Tambah pesanan manual** di tab Transaksi. Pesanannya langsung lunas dan kuota member bertambah, jadi catat hanya setelah uangnya diterima.
 
-## Nilai ambang batas (KKM)
+## Passing Grade
 
-Standar SKD 2026 (KepmenPANRB 674/2026, kebutuhan umum): TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal dalam 100 menit. Peserta lulus kalau ketiganya tercapai. Di formulir paket, tombol **Isi sesuai standar SKD** menghitung KKM dari jumlah soal paket itu dengan proporsi yang sama, misalnya 15/15/30 untuk 6/6/8 soal.
+Standar SKD 2026 (KepmenPANRB 674/2026, kebutuhan umum): TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal dalam 100 menit. Peserta lulus kalau ketiganya tercapai. Di formulir paket, tombol **Isi sesuai standar SKD** menghitung Passing Grade dari jumlah soal paket itu dengan proporsi yang sama, misalnya 15/15/30 untuk 6/6/8 soal.
 
-KKM dicatat di setiap hasil saat ujian selesai, jadi mengubah paket tidak mengubah hasil lama.
+Passing Grade dicatat di setiap hasil saat ujian selesai, jadi mengubah paket tidak mengubah hasil lama.
 
 ## Kelola data dari admin
 

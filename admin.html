@@ -6,14 +6,14 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Admin Tryout CPNS</title>
 <meta name="theme-color" content="#1d4e9e">
-<link rel="icon" href="assets/img/logo.svg?v=21" type="image/svg+xml">
-<link href="assets/pustaka/bootstrap-5.3.3.min.css?v=21" rel="stylesheet">
-<link href="assets/css/style.css?v=21" rel="stylesheet">
+<link rel="icon" href="assets/img/logo.svg?v=22" type="image/svg+xml">
+<link href="assets/pustaka/bootstrap-5.3.3.min.css?v=22" rel="stylesheet">
+<link href="assets/css/style.css?v=22" rel="stylesheet">
 </head>
 <body>
 <header class="atas">
   <div class="container d-flex align-items-center justify-content-between gap-3">
-    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=21#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
+    <span class="merek"><svg class="logo" aria-hidden="true"><use href="assets/img/ikon.svg?v=22#logo"/></svg>Admin<span class="d-none d-sm-inline"> Tryout CPNS</span></span>
     <div class="d-flex gap-2"><a class="btn btn-garis d-none d-sm-inline-flex align-items-center" href="./">Lihat website</a><button id="btnProfil" class="btn btn-garis" type="button" hidden>Akun admin</button><button id="btnKeluar" class="btn btn-garis" type="button" hidden>Keluar</button></div>
   </div>
 </header>
@@ -136,6 +136,17 @@ Pertanyaan?</pre>
       <section class="tab-pane" id="tHasil" role="tabpanel">
         <div class="kepala-tab"><h1 class="h3 mb-0">Nilai peserta</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="hasil">Muat ulang</button><button class="btn btn-garis" type="button" id="btnHitungUlang" hidden>Hitung ulang paket ini</button></div></div>
         <div id="isiHasil"></div>
+        <form id="formHapusUjian" class="bersih" novalidate>
+          <h2 class="h4">Hapus data ujian yang sudah selesai</h2>
+          <p>Menghapus nilai, jawaban, dan sesinya sekaligus. Hanya kamu sebagai admin yang bisa melakukannya. Ujian yang masih berjalan dan catatan pembayaran tidak ikut terhapus.</p>
+          <div class="row g-3">
+            <div class="col-12"><label class="form-label" for="huPaket">Kuis</label><select class="form-select" id="huPaket" name="package_id"></select></div>
+            <div class="col-6"><label class="form-label" for="huPeserta">Peserta</label><select class="form-select" id="huPeserta" name="peserta"><option value="semua">Semua</option><option value="member">Member</option><option value="tamu">Tamu kuis gratis</option></select></div>
+            <div class="col-6"><label class="form-label" for="huHari">Selesai</label><select class="form-select" id="huHari" name="hari"><option value="0">Kapan saja</option><option value="1">Lebih dari 1 hari lalu</option><option value="7">Lebih dari 7 hari lalu</option><option value="30" selected>Lebih dari 30 hari lalu</option><option value="90">Lebih dari 90 hari lalu</option></select></div>
+          </div>
+          <button class="btn btn-garis mt-3" type="submit">Hitung data</button>
+          <p class="salah" role="alert" hidden></p>
+        </form>
       </section>
       <section class="tab-pane" id="tMember" role="tabpanel">
         <div class="kepala-tab"><h1 class="h3 mb-0">Member</h1><div class="d-flex flex-wrap gap-2"><button class="btn btn-garis" type="button" data-segarkan="member">Muat ulang</button><button class="btn btn-utama" type="button" id="btnMemberBaru">Tambah member</button></div></div>
@@ -195,9 +206,9 @@ Pertanyaan?</pre>
       <div class="col-6"><label class="form-label" for="pHarga">Harga (Rp)</label><input class="form-control" id="pHarga" name="harga" type="number" min="1" inputmode="numeric" aria-describedby="ketHarga"><div class="form-text" id="ketHarga"></div></div>
       <div class="col-6" data-untuk="member"><label class="form-label" for="pKuota">Jumlah kuota</label><input class="form-control" id="pKuota" name="jumlah_kuota" type="number" min="1" inputmode="numeric"></div>
       <div class="col-12" data-untuk="soal"><label class="form-label" for="pDurasi">Durasi ujian (menit)</label><input class="form-control" id="pDurasi" name="durasi_menit" type="number" min="1" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTwk">KKM TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTiu">KKM TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
-      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTkp">KKM TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTwk">Passing Grade TWK</label><input class="form-control" id="pTwk" name="passing_twk" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTiu">Passing Grade TIU</label><input class="form-control" id="pTiu" name="passing_tiu" type="number" min="0" inputmode="numeric"></div>
+      <div class="col-4" data-untuk="soal"><label class="form-label" for="pTkp">Passing Grade TKP</label><input class="form-control" id="pTkp" name="passing_tkp" type="number" min="0" inputmode="numeric"></div>
       <div class="col-12" data-untuk="soal"><fieldset class="kocok">
         <legend class="form-label">Kocok saat ujian dimulai</legend>
         <div class="kocok-pilihan">
@@ -288,7 +299,7 @@ Pertanyaan?</pre>
       <div class="col-4"><label class="form-label" for="hTwk">Nilai TWK</label><input class="form-control" id="hTwk" name="skor_twk" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTwk"><div class="form-text" id="ket_hTwk">&nbsp;</div></div>
       <div class="col-4"><label class="form-label" for="hTiu">Nilai TIU</label><input class="form-control" id="hTiu" name="skor_tiu" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTiu"><div class="form-text" id="ket_hTiu">&nbsp;</div></div>
       <div class="col-4"><label class="form-label" for="hTkp">Nilai TKP</label><input class="form-control" id="hTkp" name="skor_tkp" type="number" min="0" inputmode="numeric" aria-describedby="ket_hTkp"><div class="form-text" id="ket_hTkp">&nbsp;</div></div>
-    </div><p class="form-text mb-0">Total dan status lulus dihitung otomatis dari KKM. Nilai ini akan ditandai "Diubah admin".</p><p class="salah" role="alert" hidden></p></div>
+    </div><p class="form-text mb-0">Total dan status lulus dihitung otomatis dari Passing Grade. Nilai ini akan ditandai "Diubah admin".</p><p class="salah" role="alert" hidden></p></div>
     <div class="modal-footer"><button class="btn btn-utama" type="submit">Simpan nilai</button></div>
   </form></div>
 </div>
@@ -358,7 +369,7 @@ Pertanyaan?</pre>
       <label class="form-label" for="cTujuan">Salin ke</label><select class="form-select mb-3" id="cTujuan"></select>
       <div id="cBaru" class="row g-3">
         <div class="col-12"><label class="form-label" for="cNama">Nama kuis baru</label><input class="form-control" id="cNama" maxlength="100" autocomplete="off"></div>
-        <div class="col-12"><label class="form-label" for="cTipe">Jenis</label><select class="form-select" id="cTipe"><option value="ujian">Ujian khusus member</option><option value="guest">Kuis gratis (tamu)</option></select><div class="form-text">Durasi dan KKM dihitung sebanding dengan standar SKD. Kuisnya dibuat nonaktif, jadi bisa kamu periksa dulu sebelum diaktifkan di tab Paket dan harga.</div></div>
+        <div class="col-12"><label class="form-label" for="cTipe">Jenis</label><select class="form-select" id="cTipe"><option value="ujian">Ujian khusus member</option><option value="guest">Kuis gratis (tamu)</option></select><div class="form-text">Durasi dan Passing Grade dihitung sebanding dengan standar SKD. Kuisnya dibuat nonaktif, jadi bisa kamu periksa dulu sebelum diaktifkan di tab Paket dan harga.</div></div>
       </div>
       <p class="salah" role="alert" hidden></p>
     </div>
@@ -374,12 +385,12 @@ Pertanyaan?</pre>
   </div></div>
 </div>
 
-<script src="assets/pustaka/bootstrap-5.3.3.bundle.min.js?v=21"></script>
-<script src="assets/js/config.js?v=21"></script>
-<script src="assets/js/api.js?v=21"></script>
-<script src="assets/js/parser-aiken.js?v=21"></script>
-<script src="assets/js/baca-word.js?v=21"></script>
-<script src="assets/js/kkm.js?v=21"></script>
-<script src="assets/js/admin.js?v=21"></script>
+<script src="assets/pustaka/bootstrap-5.3.3.bundle.min.js?v=22"></script>
+<script src="assets/js/config.js?v=22"></script>
+<script src="assets/js/api.js?v=22"></script>
+<script src="assets/js/parser-aiken.js?v=22"></script>
+<script src="assets/js/baca-word.js?v=22"></script>
+<script src="assets/js/kkm.js?v=22"></script>
+<script src="assets/js/admin.js?v=22"></script>
 </body>
 </html>

@@ -205,7 +205,8 @@ var AKSI_ADMIN = {
   adminPromo: adminPromo_,
   adminSimpanPromo: adminSimpanPromo_,
   adminHapusPromo: adminHapusPromo_,
-  adminHapusTamu: adminHapusTamu_
+  adminHapusTamu: adminHapusTamu_,
+  adminHapusUjian: adminHapusUjian_
 };
 
 function doGet(e) {
@@ -1555,6 +1556,40 @@ function adminHapusTamu_(b) {
   });
 }
 
+/**
+ * Menghapus ujian yang sudah selesai: nilai, jawaban, dan sesinya. b.cek = hanya menghitung.
+ * b.package_id kosong = semua kuis. b.peserta: semua, member, atau tamu. b.hari = hanya yang lebih lama, 0 = semua.
+ * Ujian yang masih berjalan tidak pernah tersentuh. Pesanan berbayar tidak ikut terhapus.
+ */
+function adminHapusUjian_(b) {
+  var hari = bulat_(b.hari, 'Umur data', 0, 3650), batas = Date.now() - hari * 86400000, paket = String(b.package_id || '');
+  var peserta = pilih_(b.peserta, ['semua', 'member', 'tamu'], 'Peserta');
+  var masuk = function (x, waktu) {
+    return (!paket || x.package_id === paket) && (peserta === 'semua' || (peserta === 'member') === Boolean(x.user_id)) && (!hari || Date.parse(waktu) < batas);
+  };
+  return denganKunci_(function () {
+    var hasil = tabel_('Results'), sesi = tabel_('Sessions'), trx = tabel_('Transactions'), selesai = {}, pesanan = {};
+    var hapusHasil = function (r) { return masuk(r, r.waktu_selesai); };
+    hasil.semua().filter(hapusHasil).forEach(function (r) { selesai[r.order_id] = true; });
+    // Termasuk sesi yang waktunya habis tanpa dikirim, dan yang nilainya sudah dihapus satu per satu.
+    sesi.semua().forEach(function (s) {
+      if (sesiBerjalan_(s)) delete selesai[s.order_id];
+      else if (masuk(s, s.waktu_batas) && !punya_(selesai, s.order_id)) selesai[s.order_id] = true;
+    });
+    // Transaksi kuis gratis ikut dihapus. Kalau tertinggal, link lamanya membuka ujian baru karena sesinya sudah tidak ada.
+    var gratis = function (t) { return t.tipe === 'guest' && !t.user_id && angka_(t.amount) === 0 && punya_(selesai, t.order_id); };
+    trx.semua().forEach(function (t) { if (!gratis(t)) pesanan[t.order_id] = true; });
+    var hapus = {
+      hasil: hapusHasil, transaksi: gratis,
+      sesi: function (s) { return punya_(selesai, s.order_id) && !sesiBerjalan_(s) && !punya_(pesanan, s.order_id); }
+    }, tabel = { hasil: hasil, sesi: sesi, transaksi: trx }, n = {};
+    Object.keys(tabel).forEach(function (k) {
+      n[k] = b.cek ? tabel[k].semua().filter(hapus[k]).length : tabel[k].saring(function (x) { return !hapus[k](x); });
+    });
+    return n;
+  });
+}
+
 /** Yang terbaru dulu, paling banyak maks. b.cari menjangkau semua baris, juga yang tidak muat di daftar terbaru. */
 function daftarAdmin_(nama, b, maks, ubah, kolom, tampil) {
   var kata = String(b.cari || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -1658,7 +1693,7 @@ function adminUbahHasil_(b) {
 }
 
 function kkmWajib_(r, paket) {
-  return kkm_(r, paket[r.package_id]) || gagal_('PAKET', 'KKM nilai ini tidak diketahui karena paketnya sudah tidak ada di database.');
+  return kkm_(r, paket[r.package_id]) || gagal_('PAKET', 'Passing Grade nilai ini tidak diketahui karena paketnya sudah tidak ada di database.');
 }
 
 function adminHapusHasil_(b) {

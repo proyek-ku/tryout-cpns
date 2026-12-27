@@ -205,7 +205,7 @@ const terpilih = new Set(); // question_id yang dicentang di tab Soal
 
 const DAFTAR = {
   paket: buatDaftar('isiPaket', {
-    kepala: ['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'KKM TWK / TIU / TKP', 'Status', ''],
+    kepala: ['Nama', 'Jenis', 'Harga', 'Kuota', 'Durasi', 'Passing Grade TWK / TIU / TKP', 'Status', ''],
     cari: 'Nama paket', teks: p => p.nama_paket + ' ' + JENIS[p.tipe], kosong: 'Belum ada paket. Tambahkan paket pertama.',
     baris: p => [
       el('strong', {}, p.nama_paket), JENIS[p.tipe] || p.tipe, p.tipe !== 'member' && p.harga ? el('span', {}, rupiah(p.harga), el('small', { class: 'd-block gagal' }, 'Belum tampil, harus 0')) : rupiah(p.harga),
@@ -268,7 +268,7 @@ const DAFTAR = {
     saring: { label: 'Semua kuis', pilihan: data => [...new Map([...paket.filter(p => p.tipe !== 'member'), ...data.filter(r => r.package_id)].map(x => [x.package_id, x.nama_paket || x.package_id]))], cocok: (r, id) => r.package_id === id },
     baris: r => [
       el('span', {}, el('strong', {}, r.nama), r.diubah && el('small', { class: 'd-block perhatian' }, 'Diubah admin ' + tanggal(r.diubah))), tanggal(r.waktu_selesai), r.nama_paket,
-      ...bagianNilai(r).map(b => el('span', { class: b.tercapai === false ? 'gagal' : '' }, b.skor, b.kkm !== null && el('small', { class: 'd-block fw-normal text-nowrap' }, 'KKM ' + b.kkm))), r.total_skor,
+      ...bagianNilai(r).map(b => el('span', { class: b.tercapai === false ? 'gagal' : '' }, b.skor, b.kkm !== null && el('small', { class: 'd-block fw-normal text-nowrap' }, 'Passing Grade ' + b.kkm))), r.total_skor,
       el('td', { class: r.status_lulus === 'Lulus' ? 'lulus' : 'gagal' }, r.status_lulus),
       aksiBaris(tautan('Ubah', () => bukaHasil(r)), tautan('Hitung ulang', () => hitungUlang(r)), tautan('Hapus', () => hapusHasil(r)))
     ],
@@ -333,7 +333,12 @@ const MUAT = {
         el('div', { class: 'd-flex gap-2' }, el('button', { type: 'button', class: 'btn btn-utama', onclick: () => putuskan(t, true) }, 'Setujui'), el('button', { type: 'button', class: 'btn btn-garis', onclick: () => putuskan(t, false) }, 'Tolak'))
       ])), el('h2', { class: 'h4 mt-5' }, 'Semua transaksi'));
   }),
-  hasil: () => DAFTAR.hasil.muat(() => admin('adminHasil')),
+  hasil: () => {
+    const s = $('huPaket'), lama = s.value;
+    s.replaceChildren(el('option', { value: '' }, 'Semua kuis'), ...paket.filter(p => p.tipe !== 'member').map(p => el('option', { value: p.package_id }, p.nama_paket)));
+    s.value = [...s.options].some(o => o.value === lama) ? lama : '';
+    return DAFTAR.hasil.muat(() => admin('adminHasil'));
+  },
   member: () => { muatReset(); return DAFTAR.member.muat(() => admin('adminMember')); }
 };
 document.querySelectorAll('[data-muat]').forEach(b => b.addEventListener('shown.bs.tab', () => { kabar(''); MUAT[b.dataset.muat](); if (b.dataset.muat === 'qris') { MUAT.bayar(); MUAT.acc(); MUAT.kontak(); } }));
@@ -974,6 +979,20 @@ async function sinkron(t) {
   } catch (e) { kabar(e.message); }
 }
 // Dihitung dulu, baru dihapus setelah admin melihat jumlahnya.
+$('formHapusUjian').onsubmit = e => {
+  e.preventDefault();
+  const f = e.currentTarget, d = Object.fromEntries(new FormData(f)), tulisan = id => $(id).selectedOptions[0].textContent;
+  jalankan(f, f.querySelector('[type=submit]'), 'Menghitung...', async () => {
+    const n = await admin('adminHapusUjian', { ...d, cek: true });
+    if (!n.hasil && !n.sesi && !n.transaksi) throw new Error('Tidak ada ujian selesai yang cocok dengan pilihan ini.');
+    tanyaHapus('Hapus data ujian ini?', `Kuis: ${tulisan('huPaket')}\nPeserta: ${tulisan('huPeserta')}\nSelesai: ${tulisan('huHari').toLowerCase()}\n\nYang dihapus: ${n.hasil} nilai dan ${n.sesi} sesi ujian${n.transaksi ? `, beserta ${n.transaksi} catatan kuis gratis` : ''}.`,
+      'Nilai dan pembahasannya hilang juga dari riwayat peserta, dan kuota yang sudah terpakai tidak kembali. Data yang dihapus tidak bisa dikembalikan.', 'Hapus data ujian', async () => {
+        const r = await admin('adminHapusUjian', d);
+        kabar(`Terhapus ${r.hasil} nilai dan ${r.sesi} sesi ujian.`);
+        MUAT.hasil();
+      });
+  });
+};
 $('formBersih').onsubmit = e => {
   e.preventDefault();
   const f = e.currentTarget, hari = $('bHari').value;
@@ -1083,7 +1102,7 @@ function bukaHasil(r) {
   sedangUbah = r;
   $('ketHasil').textContent = `${r.nama_paket}, selesai ${tanggal(r.waktu_selesai)}.`;
   isiForm('formHasil', { nama: r.nama, skor_twk: r.skor_twk, skor_tiu: r.skor_tiu, skor_tkp: r.skor_tkp });
-  for (const [id, kkm] of [['ket_hTwk', r.kkm_twk], ['ket_hTiu', r.kkm_tiu], ['ket_hTkp', r.kkm_tkp]]) $(id).textContent = kkm == null ? '' : 'KKM ' + kkm;
+  for (const [id, kkm] of [['ket_hTwk', r.kkm_twk], ['ket_hTiu', r.kkm_tiu], ['ket_hTkp', r.kkm_tkp]]) $(id).textContent = kkm == null ? '' : 'Passing Grade ' + kkm;
   modal('modalHasil').show();
 }
 pasangForm('formHasil', 'modalHasil', 'hasil', async d => {
@@ -1099,7 +1118,7 @@ function hapusHasil(r) {
     });
 }
 function hitungUlang(r) {
-  tanyaHapus('Hitung ulang nilai ini?', `${r.nama} - ${r.nama_paket}`, 'Jawaban peserta dinilai lagi dengan kunci yang sekarang. KKM tetap yang tercatat saat ujian selesai.' + (r.diubah ? ' Nilai yang kamu ubah sendiri akan diganti hasil hitungan.' : ''), 'Hitung ulang', async () => {
+  tanyaHapus('Hitung ulang nilai ini?', `${r.nama} - ${r.nama_paket}`, 'Jawaban peserta dinilai lagi dengan kunci yang sekarang. Passing Grade tetap yang tercatat saat ujian selesai.' + (r.diubah ? ' Nilai yang kamu ubah sendiri akan diganti hasil hitungan.' : ''), 'Hitung ulang', async () => {
     const n = await admin('adminHitungUlang', { result_id: r.result_id });
     kabar(n.berubah ? `Nilai ${r.nama} sudah diperbarui.` : `Nilai ${r.nama} sudah sesuai kunci, tidak ada yang berubah.`);
     MUAT.hasil();
@@ -1107,7 +1126,7 @@ function hitungUlang(r) {
 }
 $('btnHitungUlang').onclick = () => {
   const package_id = DAFTAR.hasil.nilaiSaring();
-  tanyaHapus('Hitung ulang semua nilai paket ini?', 'Semua jawaban peserta dinilai lagi dengan kunci yang sekarang. KKM tetap yang tercatat saat ujian selesai.',
+  tanyaHapus('Hitung ulang semua nilai paket ini?', 'Semua jawaban peserta dinilai lagi dengan kunci yang sekarang. Passing Grade tetap yang tercatat saat ujian selesai.',
     'Nilai yang diubah tangan dan nilai yang soalnya sudah dihapus dilewati.', 'Hitung ulang', async () => {
       const n = await admin('adminHitungUlang', { package_id });
       kabar(`${n.dihitung} nilai dihitung ulang, ${n.berubah} berubah${n.dilewati ? `, ${n.dilewati} dilewati` : ''}.`);

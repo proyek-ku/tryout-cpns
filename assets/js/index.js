@@ -360,7 +360,7 @@ async function muatRiwayat() {
     const r = riwayatNilai = await API.panggil('riwayat', denganToken());
     tutupYangSelesai(r);
     if (!r.length) return w.replaceChildren(el('p', { class: 'kosong' }, 'Belum ada skor. Skor Anda akan tampil di sini setelah menyelesaikan satu tryout.'));
-    w.replaceChildren(r.some(x => x.kkm_twk != null) && el('p', { class: 'ket-kkm' }, KET_KKM + ' Garis pada batang menandai letak KKM.') || '',
+    w.replaceChildren(r.some(x => x.kkm_twk != null) && el('p', { class: 'ket-kkm' }, KET_KKM + ' Garis pada batang menandai letak Passing Grade.') || '',
       el('ol', { class: 'daftar-riwayat' }, ...r.map((x, i) => el('li', { hidden: i >= RIWAYAT_AWAL },
         el('div', { class: 'riwayat-judul' }, el('h3', {}, x.nama_paket), el('p', {}, tanggal(x.waktu_selesai))),
         el('p', { class: 'riwayat-total ' + (x.status_lulus === 'Lulus' ? 'lulus' : 'gagal') }, el('strong', {}, x.total_skor), el('span', {}, x.status_lulus)),

@@ -21,7 +21,7 @@ Tipe paket (kolom `tipe` di `Packages`):
 | `ujian` | soal | selalu 0, tidak dijual sendiri | member login, memotong 1 kuota |
 | `member` | kuota, tanpa soal | wajib di atas 0 | member login, bayar lewat Midtrans atau QRIS |
 
-KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 674/2026: TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal, 100 menit. Angka dan rumus untuk paket kecil ada di `assets/js/kkm.js`. Untuk peserta istilahnya "Nilai ambang batas (KKM)".
+KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 674/2026: TWK 65, TIU 80, TKP 166 untuk 30/35/45 soal, 100 menit. Angka dan rumus untuk paket kecil ada di `assets/js/kkm.js`. Di layar peserta dan admin istilahnya "Passing Grade" (permintaan Andre, 28 Desember 2026). Kata KKM hanya tersisa di nama kode dan dokumen ini.
 
 `README.md` berisi struktur file dan cara pasang backend.
 
@@ -44,6 +44,7 @@ KKM (nilai ambang batas, kolom `passing_*` di `Packages`) mengikuti KepmenPANRB 
 - [x] Kontak admin (WhatsApp dan TikTok) untuk pembayaran yang belum terverifikasi: `kontak_`, diisi Andre di tab Pembayaran, dikirim ke member yang sudah masuk dan sebagai jawaban pengajuan reset kata sandi. Jangan menulis nomornya di repo atau di halaman.
 - [x] Profil: member mengubah data, kata sandi, dan menghapus akunnya sendiri (`simpanProfil_`, `gantiSandi_`, `hapusAkun_`). Admin mengganti username dan password lewat tombol Akun admin (`adminSimpanProfil_`, tetap di Script Properties). Kata sandi yang salah memakai kode `SANDI`, bukan `LOGIN`, supaya sesinya tidak berakhir.
 - [x] Lupa kata sandi: peserta mengajukan (`ajukanReset_`, tab `Reset`), admin membuat link sekali pakai di tab Member (`adminLinkReset_`), peserta membuat kata sandinya sendiri (`resetSandi_`).
+- [x] Admin menghapus data ujian yang selesai secara massal di tab Nilai peserta (`adminHapusUjian_`): per kuis, member atau tamu, dan umur. Transaksi kuis gratis harus ikut terhapus bersama sesinya, karena transaksi tanpa sesi membuka ujian baru.
 - [ ] Tes bayar sungguhan di Sandbox. Server Key sudah terbukti (tagihan bisa dibuat). Belum pernah dibuktikan: kecocokan `MIDTRANS_SIGNATURE_KEY` dengan webhook asli.
 - [ ] Midtrans Production: akun sedang ditinjau per 27 Desember 2026. Notification URL Production sudah diisi. Sisanya: buat Server Key, isi Script Properties, ganti `SNAP_JS` dan Client Key di `config.js`, lalu pilih Midtrans di tab Pembayaran.
 

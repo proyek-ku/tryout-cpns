@@ -55,7 +55,7 @@ function ikon(nama) {
     return e;
   };
   const s = buat('svg', { class: 'ikon', 'aria-hidden': 'true' });
-  s.append(buat('use', { href: 'assets/img/ikon.svg?v=21#' + nama }));
+  s.append(buat('use', { href: 'assets/img/ikon.svg?v=22#' + nama }));
   return s;
 }
 const GAMBAR_SAH = /^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/i;
@@ -81,7 +81,7 @@ function gambarSoal(sumber, alt) {
   muat();
   return kotak;
 }
-/** Nilai tiap bagian. kkm dan tercapai = null kalau server versi lama belum mengirim KKM. */
+/** Nilai tiap bagian. kkm dan tercapai = null kalau server versi lama belum mengirim Passing Grade. */
 function bagianNilai(h, soal) {
   // Latihan khusus bisa hanya berisi satu bagian. Bagian tanpa soal tidak ditampilkan.
   return ['TWK', 'TIU', 'TKP'].filter(n => !soal || soal[n] || h['skor_' + n.toLowerCase()] || h['kkm_' + n.toLowerCase()]).map(nama => {
@@ -97,7 +97,7 @@ function kurangBerapa(b) {
   return `Kurang ${kurang} poin` + (b.nama === 'TKP' ? '.' : `, setara ${Math.ceil(kurang / 5)} jawaban benar.`);
 }
 /**
- * Batang nilai TWK, TIU, dan TKP dengan garis KKM. soal = { TWK, TIU, TKP } jumlah soal, boleh null.
+ * Batang nilai TWK, TIU, dan TKP dengan garis Passing Grade. soal = { TWK, TIU, TKP } jumlah soal, boleh null.
  * ringkas = tiga kolom untuk daftar riwayat.
  */
 function grafikNilai(h, soal, ringkas = false) {
@@ -108,10 +108,10 @@ function grafikNilai(h, soal, ringkas = false) {
     return el('li', {},
       el('p', { class: 'grafik-judul' }, el('strong', {}, b.nama), el('span', { class: 'grafik-skor' }, el('strong', {}, b.skor), maks && !ringkas && ` dari ${maks}`), !ringkas && ket && el('span', { class: warna }, ket)),
       el('div', { class: 'grafik-batang ' + warna, 'aria-hidden': 'true', style: `--isi:${persen(b.skor)};--kkm:${persen(b.kkm || 0)}` }, b.kkm !== null && el('i')),
-      b.kkm !== null && el('p', { class: 'grafik-kkm' }, 'KKM ' + b.kkm, ringkas ? el('span', { class: warna }, b.tercapai ? ' ✓' : ' ✗', el('span', { class: 'visually-hidden' }, ' ' + ket)) : !b.tercapai && '. ' + kurangBerapa(b)));
+      b.kkm !== null && el('p', { class: 'grafik-kkm' }, 'Passing Grade ' + b.kkm, ringkas ? el('span', { class: warna }, b.tercapai ? ' ✓' : ' ✗', el('span', { class: 'visually-hidden' }, ' ' + ket)) : !b.tercapai && '. ' + kurangBerapa(b)));
   }));
 }
-const KET_KKM = 'KKM adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika KKM setiap bagian tercapai.';
+const KET_KKM = 'Passing Grade adalah nilai ambang batas, yaitu nilai minimal setiap bagian. Anda lulus jika Passing Grade setiap bagian tercapai.';
 /** Hasil lengkap: status, total, lalu batang tiap bagian. Dipakai layar hasil dan pembahasan. */
 function kartuHasil(h, soal) {
   const lulus = h.status_lulus === 'Lulus', maks = soal && 5 * (soal.TWK + soal.TIU + soal.TKP);

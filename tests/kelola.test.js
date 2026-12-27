@@ -285,6 +285,23 @@ test('akun admin: ganti username dan password mematikan sesi admin yang lama', (
   assert.doesNotMatch(JSON.stringify(w.sheets), /rahasia-baru-1/);
 });
 
+// ---------- hapus data ujian ----------
+test('hapus data ujian: dihitung dulu, menurut kuis, peserta, dan umur, sedangkan yang berjalan dan pembayaran aman', () => {
+  const w = siap(), hapus = x => w.admin('adminHapusUjian', { peserta: 'semua', hari: 0, ...x }).data, jumlah = () => ['Results', 'Sessions', 'Transactions'].map(n => w.baris(n).length);
+  manual(w); kerjakan(w);
+  const tamu = () => { const { access_token } = w.post({ action: 'checkoutGuest', package_id: 'KUIS-01', nama: 'Tamu', no_wa: '081234567890' }).data; w.post({ action: 'muatUjian', access_token }); return access_token; };
+  const t1 = tamu(); w.post({ action: 'selesaiUjian', access_token: t1, jawaban: {} }); const t2 = tamu(), berjalan = mulai(w).data.access_token;
+  const awal = jumlah();
+  assert.deepEqual(hapus({ cek: true, hari: 1 }), { hasil: 0, sesi: 0, transaksi: 0 }); assert.deepEqual(hapus({ cek: true, package_id: 'UJIAN-01' }), { hasil: 1, sesi: 1, transaksi: 0 });
+  assert.deepEqual(hapus({ cek: true }), { hasil: 2, sesi: 2, transaksi: 1 }); assert.deepEqual(jumlah(), awal);
+  assert.deepEqual(hapus({ peserta: 'tamu' }), { hasil: 1, sesi: 1, transaksi: 1 }); assert.equal(kode(w.post({ action: 'muatUjian', access_token: t1 })), 'TOKEN');
+  assert.equal(w.member('riwayat').data.length, 1); assert.deepEqual(hapus({ peserta: 'member' }), { hasil: 1, sesi: 1, transaksi: 0 }); assert.equal(w.member('riwayat').data.length, 0);
+  for (const access_token of [t2, berjalan]) assert.equal(w.post({ action: 'muatUjian', access_token }).data.selesai, false);
+  assert.equal(trx(w).filter(t => t.tipe === 'member').length, 1);
+  for (const x of [{ peserta: 'x' }, { hari: -1 }, { hari: '' }]) assert.equal(kode(w.admin('adminHapusUjian', { peserta: 'semua', hari: 0, ...x })), 'INPUT', JSON.stringify(x));
+  assert.equal(kode(w.member('adminHapusUjian', { peserta: 'semua', hari: 0 })), 'LOGIN');
+});
+
 // ---------- lupa kata sandi ----------
 test('lupa kata sandi: jawaban sama untuk email asing, link sekali pakai, dan blokir login ikut terbuka', () => {
   const w = siap(), ajukan = email => w.post({ action: 'ajukanReset', email }), reset = (token_reset, password_baru = 'sandi-baru-3') => w.post({ action: 'resetSandi', token_reset, password_baru });

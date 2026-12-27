@@ -65,3 +65,6 @@ test('pustaka dan font dari situs sendiri, bukan CDN yang bisa terblokir, dan be
   const dipakai = new Set([...semua.matchAll(/pustaka\/([\w.-]+\.(?:js|css|woff2))/g)].map(m => m[1]));
   assert.equal(dipakai.size, 8, [...dipakai].join()); for (const f of dipakai) assert.ok(fs.existsSync(path.join(akar, 'assets/pustaka', f)), f);
 });
+test('istilah di layar adalah Passing Grade, bukan KKM', () => {
+  for (const f of [...HALAMAN, 'assets/js/index.js', 'assets/js/ujian.js', 'assets/js/api.js', 'assets/js/admin.js', 'assets/js/kkm.js']) assert.doesNotMatch(baca(f), /\bKKM\b/, f);
+});
