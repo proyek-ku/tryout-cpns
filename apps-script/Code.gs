@@ -135,6 +135,7 @@ var AKSI_PUBLIK = {
   login: login_,
   adminLogin: adminLogin_,
   ajukanReset: ajukanReset_,
+  kontakAdmin: function () { return kontak_(); },
   resetSandi: resetSandi_,
   checkoutGuest: checkoutGuest_,
   cekPembayaran: cekPembayaran_,
@@ -973,7 +974,7 @@ function adminAbaikanReset_(b) {
 
 /**
  * Kontak admin untuk pembayaran yang belum terverifikasi dan lupa kata sandi. Hanya dikirim ke member yang sudah masuk dan
- * sebagai jawaban pengajuan reset, tidak pernah ikut di halaman, supaya nomornya tidak mudah dipanen. Disimpan di cache karena tab Settings juga memuat gambar QRIS yang besar.
+ * saat seseorang membuka formulir lupa kata sandi, tidak pernah ikut di halaman, supaya nomornya tidak mudah dipanen. Disimpan di cache karena tab Settings juga memuat gambar QRIS yang besar.
  */
 function kontak_() {
   var cache = CacheService.getScriptCache(), ada = cache.get('kontak');

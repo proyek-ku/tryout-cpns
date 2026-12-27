@@ -306,6 +306,7 @@ test('hapus data ujian: dihitung dulu, menurut kuis, peserta, dan umur, sedangka
 test('lupa kata sandi: jawaban sama untuk email asing, link sekali pakai, dan blokir login ikut terbuka', () => {
   const w = siap(), ajukan = email => w.post({ action: 'ajukanReset', email }), reset = (token_reset, password_baru = 'sandi-baru-3') => w.post({ action: 'resetSandi', token_reset, password_baru });
   w.admin('adminSimpanKontak', { wa: '081200000000' });
+  assert.deepEqual(w.post({ action: 'kontakAdmin' }).data, { wa: '6281200000000', tiktok: '' });
   assert.deepEqual(ajukan('SARI@mail.com').data, ajukan('asing@mail.com').data); assert.equal(ajukan('x').error.kode, 'INPUT');
   ajukan('sari@mail.com'); assert.deepEqual(w.admin('adminReset').data.map(r => [r.email, r.no_wa, r.dikirim]), [['sari@mail.com', '081234567890', '']]);
   for (let i = 0; i < 5; i++) masuk(w, 'sari@mail.com', 'salah'); assert.equal(kode(masuk(w, 'sari@mail.com', 'password1')), 'BLOKIR');

@@ -234,24 +234,43 @@ function gantiModal(dari, ke) {
   $(dari).addEventListener('hidden.bs.modal', () => modal(ke).show(), { once: true });
   modal(dari).hide();
 }
-function siapkanLupa(email) {
+let kontakAdmin = {};
+async function siapkanLupa(email) {
   pesanSalah($('formLupa'), '');
   $('lupaEmail').value = email;
-  $('isiLupa').hidden = $('kakiLupa').hidden = false;
   $('hasilLupa').hidden = true;
+  $('kakiLupa').hidden = false;
+  gambarLupa();
+  try { kontakAdmin = await API.panggil('kontakAdmin'); } catch { /* pengajuan tanpa chat tetap bisa */ }
+  gambarLupa();
 }
+/** Tombol chat dibuat ulang setiap email diketik. Kalau alamatnya baru dibuat saat ditekan, browser HP memblokir jendelanya. */
+function gambarLupa() {
+  const ada = Boolean(kontakAdmin.wa || kontakAdmin.tiktok), ajukan = $('formLupa').querySelector('[type=submit]');
+  $('kontakLupa').hidden = !ada;
+  ajukan.textContent = ada ? 'Ajukan tanpa chat' : 'Ajukan reset';
+  ajukan.className = 'btn ' + (ada ? 'btn-garis' : 'btn-utama');
+  isiKontak(kontakAdmin, `Halo Admin Tryout CPNS, saya lupa kata sandi. Mohon bantu reset akun saya.\nEmail akun: ${$('lupaEmail').value.trim() || '(isi email Anda di atas)'}`, 'Lupa',
+    { wa: 'Chat admin di WhatsApp', tiktok: 'Chat admin di TikTok' });
+}
+$('lupaEmail').oninput = () => { pesanSalah($('formLupa'), ''); $('hasilLupa').hidden = true; $('kakiLupa').hidden = false; gambarLupa(); };
+const ajukanReset = () => API.panggil('ajukanReset', { email: $('lupaEmail').value.trim() });
+function lupaTercatat() { $('hasilLupa').hidden = false; $('kakiLupa').hidden = true; }
+// Menekan tombol chat sekaligus mencatat permintaannya di panel admin. Didahulukan dari penyalin pesan TikTok.
+$('tombolLupa').addEventListener('click', e => {
+  if (!e.target.closest('a')) return;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('lupaEmail').value.trim())) return void ajukanReset().then(lupaTercatat, () => {}); // pesannya tetap sampai lewat chat
+  e.preventDefault();
+  e.stopPropagation();
+  pesanSalah($('formLupa'), 'Silakan isi email akun Anda terlebih dahulu.');
+  $('lupaEmail').focus();
+}, true);
 $('btnLupa').onclick = () => { siapkanLupa($('akunEmail').value.trim()); gantiModal('modalAkun', 'modalLupa'); };
 $('btnAjukanLagi').onclick = () => { siapkanLupa(''); gantiModal('modalReset', 'modalLupa'); };
 $('formLupa').onsubmit = e => {
   e.preventDefault();
-  const f = e.currentTarget, email = $('lupaEmail').value.trim();
-  jalankan(f, f.querySelector('[type=submit]'), 'Mengirim...', async () => {
-    const { kontak } = await API.panggil('ajukanReset', { email });
-    $('isiLupa').hidden = $('kakiLupa').hidden = true;
-    $('hasilLupa').hidden = false;
-    $('kontakLupa').hidden = !kontak.wa && !kontak.tiktok;
-    isiKontak(kontak, `Halo Admin Tryout CPNS, saya lupa kata sandi dan sudah mengajukan reset.\nEmail akun: ${email}`, 'Lupa');
-  });
+  const f = e.currentTarget;
+  jalankan(f, f.querySelector('[type=submit]'), 'Mengirim...', async () => { await ajukanReset(); lupaTercatat(); });
 };
 let tokenReset = null;
 /** Link dari admin: ./#reset=TOKEN. Tokennya langsung dihapus dari alamat supaya tidak tertinggal di riwayat browser. */
@@ -652,14 +671,14 @@ function bukaKontak(o) {
   modal('modalKontak').show();
 }
 /** akhiran = nama wadahnya: pesanKontak, tombolKontak, ketKontak, atau yang berakhiran Lupa. */
-function isiKontak({ wa, tiktok }, pesan, akhiran) {
+function isiKontak({ wa, tiktok }, pesan, akhiran, label = { wa: 'Kirim lewat WhatsApp', tiktok: 'Salin pesan dan buka TikTok' }) {
   const ket = $('ket' + akhiran);
   $('pesan' + akhiran).textContent = pesan;
   ket.textContent = '';
   const tautan = (teks, href, gaya, onclick) => el('a', { class: 'btn ' + gaya, href, target: '_blank', rel: 'noopener', onclick }, teks);
   $('tombol' + akhiran).replaceChildren(...[
-    wa && tautan('Kirim lewat WhatsApp', `https://wa.me/${wa}?text=${encodeURIComponent(pesan)}`, 'btn-utama'),
-    tiktok && tautan('Salin pesan dan buka TikTok', 'https://www.tiktok.com/@' + tiktok, wa ? 'btn-garis' : 'btn-utama', () => {
+    wa && tautan(label.wa, `https://wa.me/${wa}?text=${encodeURIComponent(pesan)}`, 'btn-utama'),
+    tiktok && tautan(label.tiktok, 'https://www.tiktok.com/@' + tiktok, wa ? 'btn-garis' : 'btn-utama', () => {
       navigator.clipboard?.writeText(pesan).then(() => { ket.textContent = `Pesan sudah disalin. Di profil @${tiktok}, ketuk Pesan, lalu tempelkan.`; },
         () => { ket.textContent = 'Pesan tidak dapat disalin otomatis. Silakan salin tulisan di atas.'; });
     })
