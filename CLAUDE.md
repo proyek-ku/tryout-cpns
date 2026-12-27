@@ -2,7 +2,9 @@
 
 Web tryout SKD berbayar. Pemilik: Andre. Balas dalam Bahasa Indonesia santai, langsung kerjakan sampai jadi, jangan cuma memberi langkah-langkah.
 
-Repo ini **publik** dan branch `main` langsung tayang di https://proyek-ku.github.io/tryout-cpns/ (1-2 menit setelah push).
+Repo ini **publik** dan branch `main` langsung tayang di https://trycpns.bang-andre.my.id/ (1-2 menit setelah push). Alamat lama https://proyek-ku.github.io/tryout-cpns/ dialihkan GitHub ke sana.
+
+Domain `bang-andre.my.id` ada di DomaiNesia: catatan DNS `CNAME trycpns -> proyek-ku.github.io`. Berkas `CNAME` di root repo jangan dihapus atau diubah, situsnya akan lepas dari domain itu.
 
 ## Arsitektur
 
